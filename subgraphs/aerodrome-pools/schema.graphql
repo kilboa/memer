@@ -1,0 +1,66 @@
+type AerodromePool @entity(immutable: false) {
+  id: ID!                           # Pool address
+  token0: String!                   # First token address
+  token1: String!                   # Second token address
+  reserve0: BigInt!                 # Reserve of token0
+  reserve1: BigInt!                 # Reserve of token1
+  totalSupply: BigInt!              # Total supply of LP tokens
+  stable: Boolean!                  # Whether the pool is stable or volatile
+  createdAt: BigInt!                # Block timestamp when pool was created
+  createdAtBlock: BigInt!           # Block number when pool was created
+  swaps: [AerodromeSwap!]! @derivedFrom(field: "pool")
+  mints: [AerodromeMint!]! @derivedFrom(field: "pool")
+  burns: [AerodromeBurn!]! @derivedFrom(field: "pool")
+}
+
+type AerodromeSwap @entity(immutable: true) {
+  id: ID!                           # Event ID (tx hash + log index)
+  transaction: Transaction!
+  pool: AerodromePool!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  sender: String!
+  to: String!
+  amount0In: BigInt!
+  amount1In: BigInt!
+  amount0Out: BigInt!
+  amount1Out: BigInt!
+}
+
+type AerodromeMint @entity(immutable: true) {
+  id: ID!                           # Event ID (tx hash + log index)
+  transaction: Transaction!
+  pool: AerodromePool!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  sender: String!
+  owner: String!
+  amount0: BigInt!
+  amount1: BigInt!
+  liquidity: BigInt!
+}
+
+type AerodromeBurn @entity(immutable: true) {
+  id: ID!                           # Event ID (tx hash + log index)
+  transaction: Transaction!
+  pool: AerodromePool!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  sender: String!
+  to: String!
+  amount0: BigInt!
+  amount1: BigInt!
+  liquidity: BigInt!
+}
+
+type Transaction @entity(immutable: true) {
+  id: ID!                           # Transaction hash
+  from: String!
+  to: String!
+  value: BigInt!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  swaps: [AerodromeSwap!]! @derivedFrom(field: "transaction")
+  mints: [AerodromeMint!]! @derivedFrom(field: "transaction")
+  burns: [AerodromeBurn!]! @derivedFrom(field: "transaction")
+}

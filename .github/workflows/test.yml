@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  FOUNDRY_PROFILE: ci
+
+jobs:
+  check:
+    strategy:
+      fail-fast: true
+
+    name: Foundry project
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+          cache: true
+          cache-key: foundry-cache-${{ runner.os }}
+
+      - name: Show Forge version
+        run: |
+          forge --version
+
+      - name: Run Forge fmt
+        run: |
+          forge fmt --check
+
+      - name: Run Forge build (optimized)
+        run: |
+          forge config --basic
+          forge remappings > remappings.txt
+          forge build --via-ir
+        env:
+          FOUNDRY_PROFILE: ci
+          FOUNDRY_SKIP_LIBRARIES: true
+
+      - name: Run Forge tests
+        run: |
+          forge test --gas-limit 100000000
+        timeout-minutes: 60

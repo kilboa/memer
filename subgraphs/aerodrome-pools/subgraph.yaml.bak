@@ -1,0 +1,36 @@
+specVersion: 0.0.5
+schema:
+  file: ./schema.graphql
+dataSources:
+  - kind: ethereum
+    name: AerodromePool
+    network: localhost
+    source:
+      address: "0x12e7d98c155d0c71aaf5ab39d856dd3960d2121c" # Will be replaced by script
+      abi: IAerodromePair
+      startBlock: 16000000 # Replace with the actual deployment block
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.7
+      language: wasm/assemblyscript
+      entities:
+        - AerodromePool
+        - AerodromeSwap
+        - AerodromeMint
+        - AerodromeBurn
+        - Transaction
+      abis:
+        - name: IAerodromePair
+          file: ./abis/IAerodromePair.json
+      eventHandlers:
+        - event: Sync(uint256,uint256)
+          handler: handleSync
+        - event: Swap(indexed address,uint256,uint256,uint256,uint256,indexed address)
+          handler: handleSwap
+        - event: Mint(indexed address,uint256,uint256)
+          handler: handleMint
+        - event: Burn(indexed address,uint256,uint256,indexed address)
+          handler: handleBurn
+        - event: Transfer(indexed address,indexed address,uint256)
+          handler: handleTransfer
+      file: ./src/aerodrome-pool.ts

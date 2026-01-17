@@ -1,0 +1,36 @@
+specVersion: 0.0.5
+schema:
+  file: ./schema.graphql
+dataSources:
+  - kind: ethereum
+    name: SushiswapPool
+    network: localhost
+    source:
+      address: "0xa84ac256fd5e16ecbbe3729dcd5b83d63398e92d" # Will be replaced by script
+      abi: ISushiswapPair
+      startBlock: 16000000 # Replace with the actual deployment block
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.7
+      language: wasm/assemblyscript
+      entities:
+        - SushiswapPool
+        - SushiswapSwap
+        - SushiswapMint
+        - SushiswapBurn
+        - Transaction
+      abis:
+        - name: ISushiswapPair
+          file: ./abis/ISushiswapPair.json
+      eventHandlers:
+        - event: Sync(uint112,uint112)
+          handler: handleSync
+        - event: Swap(indexed address,uint256,uint256,uint256,uint256,indexed address)
+          handler: handleSwap
+        - event: Mint(indexed address,uint256,uint256)
+          handler: handleMint
+        - event: Burn(indexed address,uint256,uint256,indexed address)
+          handler: handleBurn
+        - event: Transfer(indexed address,indexed address,uint256)
+          handler: handleTransfer
+      file: ./src/sushiswap-pool.ts

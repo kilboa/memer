@@ -1,0 +1,25 @@
+type CoreEvent @entity(immutable: false) {
+  id: ID!                           # Event ID (tx hash + log index)
+  transaction: Transaction!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  from: String!
+  to: String!
+  value: BigInt!
+}
+
+type Transaction @entity(immutable: false) {
+  id: ID!                           # Transaction hash
+  from: String!
+  to: String!
+  value: BigInt!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  coreEvents: [CoreEvent!]! @derivedFrom(field: "transaction")
+}
+
+type Contract @entity(immutable: false) {
+  id: ID!                           # Contract address
+  name: String!
+  # Add specific relationships for MemerCore
+}

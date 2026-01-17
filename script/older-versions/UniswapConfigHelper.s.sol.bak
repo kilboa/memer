@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.22;
+
+import {console} from "forge-std/console.sol";
+
+/**
+ * @title UniswapConfigHelper
+ * @notice Centralized configuration and helper functions for Uniswap setup
+ * @dev Single source of truth for all Uniswap-related constants and calculations
+ */
+library UniswapConfigHelper {
+    /* Constants - Single Source of Truth */
+    uint256 public constant UNISWAP_MEMER_AMOUNT = 280_000_000 * 1e18; // 280M MEMER tokens
+    uint256 public constant UNISWAP_WETH_AMOUNT = 1.05 ether; // 1.05 ETH
+
+    /* Pool Fee Tiers */
+    uint24 public constant FEE_TIER_LOW = 3000; // 0.3%
+    uint24 public constant FEE_TIER_HIGH = 10000; // 1%
+
+    /* Formatting Constants */
+    uint256 private constant PRECISION = 1e18;
+    uint256 private constant MILLION = 1_000_000;
+    uint256 private constant BILLION = 1_000_000_000;
+
+    /* Custom Errors */
+    error UniswapConfigHelper__InvalidAmount();
+    error UniswapConfigHelper__InsufficientBalance();
+
+    /**
+     * @notice Get the required token amounts for Uniswap setup
+     * @return memer Required MEMER token amount in wei
+     * @return weth Required WETH amount in wei
+     */
+    function getRequiredAmounts() internal pure returns (uint256 memer, uint256 weth) {
+        return (UNISWAP_MEMER_AMOUNT, UNISWAP_WETH_AMOUNT);
+    }
+
+    /**
+     * @notice Calculate how much additional tokens need to be transferred
+     * @param required Total amount required
+     * @param current Current amount available
+     * @return needed Amount that needs to be transferred (0 if sufficient)
+     */
+    function calculateNeededTransfer(uint256 required, uint256 current) internal pure returns (uint256 needed) {
+        if (current >= required) {
+            return 0;
+        }
+        return required - current;
+    }
+
+    /**
+     * @notice Validate that sufficient tokens are available for transfer
+     * @param available Amount available in wallet
+     * @param needed Amount needed for transfer
+     * @return isValid True if sufficient tokens are available
+     */
+    function validateSufficientBalance(uint256 available, uint256 needed) internal pure returns (bool isValid) {
+        return available >= needed;
+    }
+
+    /**
+     * @notice Format token amount for human-readable display
+     * @param amount Token amount in wei
+     * @return formatted Human-readable string (e.g., "280M", "1.5B")
+     */
+    function formatTokenAmount(uint256 amount) internal pure returns (string memory formatted) {
+        if (amount == 0) return "0";
+
+        // Convert to tokens (divide by 1e18)
+        uint256 tokens = amount / PRECISION;
+
+        if (tokens >= BILLION) {
+            uint256 billions = tokens / BILLION;
+            uint256 remainder = (tokens % BILLION) / (BILLION / 10);
+            if (remainder > 0) {
+                return string(abi.encodePacked(_toString(billions), ".", _toString(remainder), "B"));
+            } else {
+                return string(abi.encodePacked(_toString(billions), "B"));
+            }
+        } else if (tokens >= MILLION) {
+            uint256 millions = tokens / MILLION;
+            uint256 remainder = (tokens % MILLION) / (MILLION / 10);
+            if (remainder > 0) {
+                return string(abi.encodePacked(_toString(millions), ".", _toString(remainder), "M"));
+            } else {
+                return string(abi.encodePacked(_toString(millions), "M"));
+            }
+        } else if (tokens >= 1000) {
+            uint256 thousands = tokens / 1000;
+            uint256 remainder = (tokens % 1000) / 100;
+            if (remainder > 0) {
+                return string(abi.encodePacked(_toString(thousands), ".", _toString(remainder), "K"));
+            } else {
+                return string(abi.encodePacked(_toString(thousands), "K"));
+            }
+        } else {
+            return string(abi.encodePacked(_toString(tokens), " tokens"));
+        }
+    }
+
+    /**
+     * @notice Format ETH amount for human-readable display
+     * @param amount ETH amount in wei
+     * @return formatted Human-readable string (e.g., "1.05 ETH", "0.5 ETH")
+     */
+    function formatEthAmount(uint256 amount) internal pure returns (string memory formatted) {
+        if (amount == 0) return "0 ETH";
+
+        // Convert wei to ETH with proper decimal handling
+        uint256 whole = amount / 1e18; // Whole ETH part
+        uint256 remainder = amount % 1e18; // Remaining wei
+
+        if (remainder == 0) {
+            return string(abi.encodePacked(_toString(whole), " ETH"));
+        } else {
+            // Convert remainder to 3 decimal places (thousandths)
+            uint256 decimal = remainder / 1e15; // Convert to milliETH (3 decimal places)
+
+            // Handle decimal formatting with proper zero padding
+            if (decimal >= 100) {
+                // 3 digits: remove trailing zeros
+                while (decimal > 0 && decimal % 10 == 0) {
+                    decimal /= 10;
+                }
+                return string(abi.encodePacked(_toString(whole), ".", _toString(decimal), " ETH"));
+            } else if (decimal >= 10) {
+                // 2 digits: need to show as 0.0X
+                if (decimal % 10 == 0) {
+                    decimal /= 10;
+                    return string(abi.encodePacked(_toString(whole), ".0", _toString(decimal), " ETH"));
+                } else {
+                    return string(abi.encodePacked(_toString(whole), ".0", _toString(decimal), " ETH"));
+                }
+            } else {
+                // 1 digit: need to show as 0.00X
+                return string(abi.encodePacked(_toString(whole), ".00", _toString(decimal), " ETH"));
+            }
+        }
+    }
+
+    /**
+     * @notice Log pre-flight validation results in human-readable format
+     * @param memerRequired Required MEMER amount
+     * @param wethRequired Required WETH amount
+     * @param memerAvailable Available MEMER amount
+     * @param ethAvailable Available ETH amount
+     */
+    function logPreFlightValidation(
+        uint256 memerRequired,
+        uint256 wethRequired,
+        uint256 memerAvailable,
+        uint256 ethAvailable
+    ) internal pure {
+        console.log("=== PRE-FLIGHT FUND VALIDATION ===");
+        console.log("DEX Setup: Uniswap");
+        console.log("Required MEMER:", formatTokenAmount(memerRequired));
+        console.log("Required ETH:", formatEthAmount(wethRequired));
+        console.log("");
+        console.log("Available funds:");
+        console.log("FUNDS - MEMER:", formatTokenAmount(memerAvailable));
+        console.log("FUNDS - ETH:", formatEthAmount(ethAvailable));
+        console.log("");
+
+        // Validate sufficiency
+        bool memerSufficient = validateSufficientBalance(memerAvailable, memerRequired);
+        bool ethSufficient = validateSufficientBalance(ethAvailable, wethRequired);
+
+        if (memerSufficient) {
+            uint256 remaining = memerAvailable - memerRequired;
+            console.log("SUCCESS - MEMER: Sufficient funds available");
+            console.log("   After setup:", formatTokenAmount(remaining), "remaining");
+        } else {
+            uint256 shortfall = memerRequired - memerAvailable;
+            console.log("ERROR - INSUFFICIENT MEMER TOKENS");
+            console.log("   Shortfall:", formatTokenAmount(shortfall));
+        }
+
+        if (ethSufficient) {
+            uint256 remaining = ethAvailable - wethRequired;
+            console.log("SUCCESS - ETH: Sufficient funds available");
+            console.log("   After setup:", formatEthAmount(remaining), "remaining");
+        } else {
+            uint256 shortfall = wethRequired - ethAvailable;
+            console.log("ERROR - INSUFFICIENT ETH");
+            console.log("   Shortfall:", formatEthAmount(shortfall));
+        }
+
+        console.log("");
+        if (memerSufficient && ethSufficient) {
+            console.log("SUCCESS - PRE-FLIGHT VALIDATION PASSED");
+            console.log("PROCEEDING - Proceeding with Uniswap setup...");
+        } else {
+            console.log("ERROR - PRE-FLIGHT VALIDATION FAILED");
+            if (!memerSufficient) revert UniswapConfigHelper__InsufficientBalance();
+            if (!ethSufficient) revert UniswapConfigHelper__InsufficientBalance();
+        }
+        console.log("");
+    }
+
+    /**
+     * @notice Log transfer operations in human-readable format
+     * @param tokenName Name of the token being transferred
+     * @param amount Amount being transferred
+     * @param from Source address
+     * @param to Destination address
+     */
+    function logTransfer(string memory tokenName, uint256 amount, address from, address to) internal pure {
+        if (amount == 0) {
+            console.log("INFO: No", tokenName, "transfer needed - sufficient balance already available");
+            return;
+        }
+
+        string memory formattedAmount;
+        if (keccak256(abi.encodePacked(tokenName)) == keccak256(abi.encodePacked("MEMER"))) {
+            formattedAmount = formatTokenAmount(amount);
+        } else {
+            formattedAmount = formatEthAmount(amount);
+        }
+
+        console.log("TRANSFER: Transferring", formattedAmount, tokenName);
+        console.log("   From:", from);
+        console.log("   To:", to);
+    }
+
+    /**
+     * @notice Log final setup results
+     * @param lowFeePool Address of the low fee pool
+     * @param highFeePool Address of the high fee pool
+     * @param sqrtPriceX96 Initial price
+     * @param memerUsed Amount of MEMER used
+     * @param wethUsed Amount of WETH used
+     */
+    function logFinalResults(
+        address lowFeePool,
+        address highFeePool,
+        uint160 sqrtPriceX96,
+        uint256 memerUsed,
+        uint256 wethUsed
+    ) internal pure {
+        console.log("SUCCESS === UNISWAP SETUP COMPLETED SUCCESSFULLY ===");
+        console.log("");
+        console.log("POOLS - Pool Information:");
+        console.log("   Low Fee Pool (0.3%):", lowFeePool);
+        console.log("   High Fee Pool (1%):", highFeePool);
+        console.log("   Initial sqrtPriceX96:", sqrtPriceX96);
+        console.log("");
+        console.log("LIQUIDITY - Liquidity Provided:");
+        console.log("   MEMER:", formatTokenAmount(memerUsed));
+        console.log("   WETH:", formatEthAmount(wethUsed));
+        console.log("");
+        console.log("OWNERSHIP - Ownership transferred to timelock controller");
+        console.log("COMPLETE - Setup process completed successfully!");
+    }
+
+    /**
+     * @notice Internal helper to convert uint256 to string
+     * @param value Number to convert
+     * @return String representation of the number
+     */
+    function _toString(uint256 value) internal pure returns (string memory) {
+        if (value == 0) {
+            return "0";
+        }
+        uint256 temp = value;
+        uint256 digits;
+        while (temp != 0) {
+            digits++;
+            temp /= 10;
+        }
+        bytes memory buffer = new bytes(digits);
+        while (value != 0) {
+            digits -= 1;
+            buffer[digits] = bytes1(uint8(48 + uint256(value % 10)));
+            value /= 10;
+        }
+        return string(buffer);
+    }
+}

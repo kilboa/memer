@@ -1,0 +1,30 @@
+specVersion: 0.0.5
+schema:
+  file: ./schema.graphql
+dataSources:
+  - kind: ethereum
+    name: MemerFeatures
+    network: localhost
+    source:
+      address: "0xf01f4567586c3a707ebec87651320b2dd9f4a287" # Will be replaced by script
+      abi: MemerFeatures
+      startBlock: 16000000 # Replace with the actual deployment block
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.7
+      language: wasm/assemblyscript
+      entities:
+        - FeatureEvent
+        - Transaction
+        - Contract
+      abis:
+        - name: MemerFeatures
+          file: ./abis/MemerFeatures.json
+      eventHandlers:
+        - event: CharityEnabled(bool)
+          handler: handleCharityEnabled
+        - event: TradingEnabled()
+          handler: handleTradingEnabled
+        - event: TradingDisabled()
+          handler: handleTradingDisabled
+      file: ./src/memer-features.ts

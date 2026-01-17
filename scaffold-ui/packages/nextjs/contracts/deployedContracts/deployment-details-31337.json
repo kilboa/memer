@@ -1,0 +1,152 @@
+{
+  "core": {
+    "multiSigFactory": {
+      "addressForUI": "0x1fcd16fb97e2957fb85bf556bd4f6b56bb81bcaa",
+      "addressForABI": "0x1fcd16fb97e2957fb85bf556bd4f6b56bb81bcaa",
+      "abi": "MultiSigFactory"
+    },
+    "timelockController": {
+      "addressForUI": "0x22092f60d796a0773cd6acb8a14afd248d6afd34",
+      "addressForABI": "0x22092f60d796a0773cd6acb8a14afd248d6afd34",
+      "abi": "MultiSigTimelockController"
+    },
+    "memerCore": {
+      "addressForUI": "0x7781bf0a3898a8f04350a2018cb9e15e8c3b7cd1",
+      "addressForABI": "0x7781bf0a3898a8f04350a2018cb9e15e8c3b7cd1",
+      "abi": "MemerCore"
+    },
+    "memerVesting": {
+      "addressForUI": "0x5c7C3B6D7D1a2FF1E99A20Bc5E934d0991e81990",
+      "addressForABI": "0x5c7C3B6D7D1a2FF1E99A20Bc5E934d0991e81990",
+      "abi": "MemerVesting"
+    }
+  },
+  "proxied": {
+    "memerController": {
+      "addressForUI": "0x7eb0b294a350176476333a962f2b22fae82c3d85",
+      "addressForABI": "0x09738d37d7642a9687ba734b672c71f1a705f6b9",
+      "abi": "MemerController"
+    },
+    "memerFeatures": {
+      "addressForUI": "0x9096d0c055424bc44e0fc7d85f9bcbf3e8b1e407",
+      "addressForABI": "0xec4614669427a071274ef11ad598eef173cc4265",
+      "abi": "MemerFeatures"
+    },
+    "memerUSDTierManager": {
+      "addressForUI": "0x9b9d2b9482ef09c965ded3d07cdef3c016d01921",
+      "addressForABI": "0xe559c623cfa0373e6d60bd7a950c9985d8b7fd3f",
+      "abi": "MemerUSDTierManager"
+    }
+  },
+  "multisigs": {
+    "deploymentMultiSig": {
+      "addressForUI": "0x4f60724d7be4e4038ad59817a7ef83a6c4060577",
+      "addressForABI": "0x4f60724d7be4e4038ad59817a7ef83a6c4060577",
+      "abi": "MultiSigWallet"
+    },
+    "treasuryMultiSig": {
+      "addressForUI": "0xb85ff12da67639ddb40d7fb55fdb7b63fa88ab6a",
+      "addressForABI": "0xb85ff12da67639ddb40d7fb55fdb7b63fa88ab6a",
+      "abi": "MultiSigWallet"
+    },
+    "founderMultiSig": {
+      "addressForUI": "0x6fe430e54cc5634871a02ddca2a039d7415e83dc",
+      "addressForABI": "0x6fe430e54cc5634871a02ddca2a039d7415e83dc",
+      "abi": "MultiSigWallet"
+    },
+    "earlyContributorMultiSig": {
+      "addressForUI": "0xd60fca04de429735a5f9731629544a5b6374c179",
+      "addressForABI": "0xd60fca04de429735a5f9731629544a5b6374c179",
+      "abi": "MultiSigWallet"
+    },
+    "charityMultiSig": {
+      "addressForUI": "0x09776569f925a736b80cc4721ef1617e0c491b4f",
+      "addressForABI": "0x09776569f925a736b80cc4721ef1617e0c491b4f",
+      "abi": "MultiSigWallet"
+    },
+    "marketingMultiSig": {
+      "addressForUI": "0xa9c32dfcf63fe728f1e38fb30ea31813c811ab3b",
+      "addressForABI": "0xa9c32dfcf63fe728f1e38fb30ea31813c811ab3b",
+      "abi": "MultiSigWallet"
+    },
+    "communityRewardsMultiSig": {
+      "addressForUI": "0xa54de36c1dee224453a2a340440d5f8cea3ab99f",
+      "addressForABI": "0xa54de36c1dee224453a2a340440d5f8cea3ab99f",
+      "abi": "MultiSigWallet"
+    }
+  },
+  "liquidity": {
+    "uniswapSetup": {
+      "addressForUI": "0xd5c94db409a0d086ec593c947830328dfdecd2e7",
+      "addressForABI": "0xd5c94db409a0d086ec593c947830328dfdecd2e7",
+      "abi": "UniswapLiquiditySetup"
+    },
+    "aerodromeSetup": {
+      "addressForUI": "0x6cc995a85a9af66ca08cce41b07cd9223d1e66c0",
+      "addressForABI": "0x6cc995a85a9af66ca08cce41b07cd9223d1e66c0",
+      "abi": "AerodromeLiquiditySetup"
+    },
+    "lpTokenLocker": {
+      "addressForUI": "0x2d500913b2a526a0b7cb0f32d85d629b8ec02ec5",
+      "addressForABI": "0x2d500913b2a526a0b7cb0f32d85d629b8ec02ec5",
+      "abi": "LPTokenLocker"
+    },
+    "uniswapLowFeePool": {
+      "addressForUI": "0x11ae0c27a365233Ce65895156fBC4Bbb2bDa8e5D",
+      "addressForABI": "0x11ae0c27a365233Ce65895156fBC4Bbb2bDa8e5D",
+      "abi": "IUniswapV3Pool"
+    },
+    "uniswapHighFeePool": {
+      "addressForUI": "0x60fE062D90CC8c999202249f0d6f1a8728583dcB",
+      "addressForABI": "0x60fE062D90CC8c999202249f0d6f1a8728583dcB",
+      "abi": "IUniswapV3Pool"
+    },
+    "aerodromePool": {
+      "addressForUI": "0x9C8d552AE1b8BAa8Dd98a9d60753812cCd1769D8",
+      "addressForABI": "0x9C8d552AE1b8BAa8Dd98a9d60753812cCd1769D8",
+      "abi": "IAerodromePool"
+    }
+  },
+  "DEXs": {
+    "wethAddress": {
+      "addressForUI": "0x4200000000000000000000000000000000000006",
+      "addressForABI": "0x4200000000000000000000000000000000000006",
+      "description": "Wrapped Ether (WETH9) on Base"
+    },
+    "uniswapV3Factory": {
+      "addressForUI": "0x33128a8fc17869897dce68ed026d694621f6fdfd",
+      "addressForABI": "0x33128a8fc17869897dce68ed026d694621f6fdfd",
+      "description": "Uniswap V3 Factory on Base"
+    },
+    "uniswapPositionManager": {
+      "addressForUI": "0x03a520b32c04bf3beef7beb72e919cf822ed34f1",
+      "addressForABI": "0x03a520b32c04bf3beef7beb72e919cf822ed34f1",
+      "description": "Uniswap V3 Position Manager on Base"
+    },
+    "uniswapSwapRouter": {
+      "addressForUI": "0x2626664c2603336e57b271c5c0b26f421741e481",
+      "addressForABI": "0x2626664c2603336e57b271c5c0b26f421741e481",
+      "description": "Uniswap Universal Router on Base"
+    },
+    "uniswapQuoter": {
+      "addressForUI": "0x3d4e44eb1374240ce5f1b871ab261cd16335b76a",
+      "addressForABI": "0x3d4e44eb1374240ce5f1b871ab261cd16335b76a",
+      "description": "Uniswap V3 Quoter V2 on Base"
+    },
+    "aerodromeRouter": {
+      "addressForUI": "0x6cb442acf35158d5eda88fe602221b67b400be3e",
+      "addressForABI": "0x6cb442acf35158d5eda88fe602221b67b400be3e",
+      "description": "Aerodrome V2 Router on Base"
+    },
+    "aerodromeFactory": {
+      "addressForUI": "0x420dd381b31aef6683db6b902084cb0ffece40da",
+      "addressForABI": "0x420dd381b31aef6683db6b902084cb0ffece40da",
+      "description": "Aerodrome V2 Factory on Base"
+    },
+    "chainlinkEthUsdPriceFeed": {
+      "addressForUI": "0x71041dddad3595f9ced3dccfbe3d1f4b0a16bb70",
+      "addressForABI": "0x71041dddad3595f9ced3dccfbe3d1f4b0a16bb70",
+      "description": "Chainlink ETH/USD Price Feed on Base"
+    }
+  }
+}

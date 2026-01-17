@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.22;
+
+import {Test, console} from "forge-std/Test.sol";
+import {AerodromeSetup} from "../../script/older-versions/AerodromeSetup.s.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+
+/**
+ * @title AerodromeSetupTest
+ * @dev Comprehensive tests for the AerodromeSetup script
+ */
+contract AerodromeSetupTest is Test {
+    // Mock addresses
+    address private constant MOCK_MEMER_TOKEN = address(0x1);
+    address private constant MOCK_POOL = address(0x5);
+    address private constant MOCK_WETH = address(0x4200000000000000000000000000000000000006); // Same as in AerodromeSetup
+    address private constant MOCK_POOL_FACTORY = address(0x420DD381b31aEf6683db6B902084cB0FFECe40Da); // Same as in AerodromeSetup
+    address private constant MOCK_ROUTER = address(0xcF77a3Ba9A5CA399B7c97c74d54e5b1Beb874E43); // Same as in AerodromeSetup
+
+    // Test variables
+    AerodromeSetup private aerodromeSetup;
+
+    // Test parameters
+    uint256 private constant MEMER_AMOUNT = 1000 * 1e18;
+    uint256 private constant WETH_AMOUNT = 2 * 1e18;
+
+    function setUp() public {
+        // Set required environment variable BEFORE creating AerodromeSetup
+        // This is needed because AerodromeSetup imports MemerDeployConfig which reads this env var
+        vm.setEnv("ANVIL_DEX_SETUP_WALLET", "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+
+        // Deploy AerodromeSetup
+        aerodromeSetup = new AerodromeSetup();
+
+        // Mock token functions
+        mockERC20(MOCK_MEMER_TOKEN, "MEMER", "MEMER", 18);
+        mockERC20(MOCK_WETH, "Wrapped Ether", "WETH", 18);
+
+        // Mock controller function for MEMER token
+        vm.mockCall(
+            MOCK_MEMER_TOKEN,
+            abi.encodeWithSignature("controller()"),
+            abi.encode(address(this)) // Non-zero controller address
+        );
+
+        // Mock token balances
+        vm.mockCall(
+            MOCK_MEMER_TOKEN,
+            abi.encodeWithSelector(IERC20.balanceOf.selector, address(this)),
+            abi.encode(MEMER_AMOUNT * 10) // More than enough balance
+        );
+
+        vm.mockCall(
+            MOCK_WETH,
+            abi.encodeWithSelector(IERC20.balanceOf.selector, address(this)),
+            abi.encode(WETH_AMOUNT * 10) // More than enough balance
+        );
+
+        // Mock factory createPool function
+        vm.mockCall(
+            MOCK_POOL_FACTORY,
+            abi.encodeWithSelector(
+                bytes4(keccak256("createPool(address,address,bool)")),
+                MOCK_MEMER_TOKEN,
+                MOCK_WETH,
+                false // volatile pool
+            ),
+            abi.encode(MOCK_POOL)
+        );
+
+        // Mock factory getPool function
+        vm.mockCall(
+            MOCK_POOL_FACTORY,
+            abi.encodeWithSelector(
+                bytes4(keccak256("getPool(address,address,bool)")),
+                MOCK_MEMER_TOKEN,
+                MOCK_WETH,
+                false // volatile pool
+            ),
+            abi.encode(MOCK_POOL)
+        );
+
+        // Mock token approvals
+        vm.mockCall(MOCK_MEMER_TOKEN, abi.encodeWithSelector(IERC20.approve.selector), abi.encode(true));
+        vm.mockCall(MOCK_WETH, abi.encodeWithSelector(IERC20.approve.selector), abi.encode(true));
+
+        // Mock addLiquidity function
+        vm.mockCall(
+            MOCK_ROUTER,
+            abi.encodeWithSelector(
+                bytes4(keccak256("addLiquidity(address,address,bool,uint256,uint256,uint256,uint256,address,uint256)"))
+            ),
+            abi.encode(MEMER_AMOUNT, WETH_AMOUNT, MEMER_AMOUNT + WETH_AMOUNT) // amountA, amountB, liquidity
+        );
+
+        // Mock IERC20 totalSupply for pool
+        vm.mockCall(
+            MOCK_POOL, abi.encodeWithSelector(IERC20.totalSupply.selector), abi.encode(MEMER_AMOUNT + WETH_AMOUNT)
+        );
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                        SETUP POOL TESTS
+    //////////////////////////////////////////////////////////////*/
+
+    function testSetupPools() public {
+        console.log("Starting testSetupPools test");
+
+        // Set msg.sender for the test
+        vm.startPrank(address(this));
+        console.log("Pranking as:", address(this));
+
+        // Mock balances for this specific test
+        vm.mockCall(
+            MOCK_MEMER_TOKEN,
+            abi.encodeWithSelector(IERC20.balanceOf.selector, address(aerodromeSetup)),
+            abi.encode(MEMER_AMOUNT * 10) // More than enough balance
+        );
+
+        vm.mockCall(
+            MOCK_WETH,
+            abi.encodeWithSelector(IERC20.balanceOf.selector, address(aerodromeSetup)),
+            abi.encode(WETH_AMOUNT * 10) // More than enough balance
+        );
+
+        // Mock the AerodromeLiquiditySetup contract
+        address mockAerodromeSetupContract = address(0x123);
+        vm.mockCall(
+            mockAerodromeSetupContract,
+            abi.encodeWithSignature("addLiquidity(uint256,uint256,uint256,uint256,uint256)"),
+            abi.encode()
+        );
+
+        console.log("About to call setupPools");
+
+        // Test setting up pools - note the different parameters for setupPools
+        (address pool, uint256 amountAUsed, uint256 amountBUsed, uint256 liquidity) = aerodromeSetup.setupPools(
+            mockAerodromeSetupContract, // aerodromeSetupAddress
+            MOCK_MEMER_TOKEN, // tokenA
+            MOCK_WETH, // tokenB
+            MOCK_ROUTER, // router
+            false, // stable (volatile pool)
+            MEMER_AMOUNT, // amountA
+            WETH_AMOUNT, // amountB
+            address(this) // recipient
+        );
+
+        console.log("Pool address returned:", pool);
+
+        // Verify pool address and return values
+        assertEq(pool, MOCK_POOL, "Pool address mismatch");
+        assertEq(amountAUsed, MEMER_AMOUNT, "Amount A used mismatch");
+        assertEq(amountBUsed, WETH_AMOUNT, "Amount B used mismatch");
+        assertEq(liquidity, 1, "Liquidity mismatch");
+
+        vm.stopPrank();
+    }
+
+    function testCreatePool() public {
+        // Test creating a pool
+        address pool = aerodromeSetup.createPool(MOCK_MEMER_TOKEN, MOCK_WETH, MOCK_ROUTER, false);
+
+        // Verify pool address
+        assertEq(pool, MOCK_POOL, "Pool address mismatch");
+    }
+
+    function testCreatePoolRevertInvalidAddress() public {
+        // Test with zero token address
+        vm.expectRevert();
+        aerodromeSetup.createPool(address(0), MOCK_WETH, MOCK_ROUTER, false);
+    }
+
+    function testAddInitialLiquidity() public {
+        // Test adding initial liquidity
+        (uint256 amountAUsed, uint256 amountBUsed, uint256 liquidity) = aerodromeSetup.addInitialLiquidity(
+            MOCK_MEMER_TOKEN,
+            MOCK_WETH,
+            MOCK_ROUTER,
+            false, // volatile pool
+            MEMER_AMOUNT,
+            WETH_AMOUNT,
+            address(this)
+        );
+
+        // Verify return values
+        assertEq(amountAUsed, MEMER_AMOUNT, "Amount A used mismatch");
+        assertEq(amountBUsed, WETH_AMOUNT, "Amount B used mismatch");
+        assertEq(liquidity, MEMER_AMOUNT + WETH_AMOUNT, "Liquidity mismatch");
+    }
+
+    function testAddInitialLiquidityRevertInvalidAmounts() public {
+        // Test with zero MEMER amount
+        vm.expectRevert();
+        aerodromeSetup.addInitialLiquidity(
+            MOCK_MEMER_TOKEN,
+            MOCK_WETH,
+            MOCK_ROUTER,
+            false,
+            0, // zero amount
+            WETH_AMOUNT,
+            address(this)
+        );
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                        VERIFY POOL TESTS
+    //////////////////////////////////////////////////////////////*/
+
+    function testVerifyPoolSetup() public view {
+        // Test verification with valid pool setup
+        bool success = aerodromeSetup.verifyPoolSetup(MOCK_MEMER_TOKEN, MOCK_WETH, MOCK_ROUTER, false);
+
+        // Verify result
+        assertTrue(success, "Verification should succeed with valid pool");
+    }
+
+    function testVerifyPoolSetupRevertInvalidAddress() public view {
+        // Test with zero token address - should return false, not revert
+        bool success = aerodromeSetup.verifyPoolSetup(address(0), MOCK_WETH, MOCK_ROUTER, false);
+        assertFalse(success, "Should return false for invalid address");
+    }
+
+    function testVerifyPoolSetupPoolNotExists() public {
+        // Mock factory getPool to return zero address (pool doesn't exist)
+        vm.mockCall(
+            MOCK_POOL_FACTORY,
+            abi.encodeWithSelector(
+                bytes4(keccak256("getPool(address,address,bool)")),
+                MOCK_MEMER_TOKEN,
+                MOCK_WETH,
+                false // volatile pool
+            ),
+            abi.encode(address(0)) // Pool doesn't exist
+        );
+
+        // Test verification with non-existent pool
+        bool success = aerodromeSetup.verifyPoolSetup(MOCK_MEMER_TOKEN, MOCK_WETH, MOCK_ROUTER, false);
+        assertFalse(success, "Should return false when pool doesn't exist");
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                            HELPER FUNCTIONS
+    //////////////////////////////////////////////////////////////*/
+
+    // Helper function to mock an ERC20 token
+    function mockERC20(address tokenAddress, string memory name, string memory symbol, uint8 decimals) internal {
+        vm.mockCall(tokenAddress, abi.encodeWithSelector(bytes4(keccak256("name()"))), abi.encode(name));
+        vm.mockCall(tokenAddress, abi.encodeWithSelector(bytes4(keccak256("symbol()"))), abi.encode(symbol));
+        vm.mockCall(tokenAddress, abi.encodeWithSelector(bytes4(keccak256("decimals()"))), abi.encode(decimals));
+    }
+}

@@ -1,0 +1,24 @@
+{
+    "version": 2,
+    "buildCommand": "yarn install && yarn add --dev @types/node@20.19.9 --exact && NEXT_PUBLIC_IGNORE_BUILD_ERROR=true yarn build",
+    "installCommand": "yarn install",
+    "framework": "nextjs",
+    "outputDirectory": ".next",
+    "functions": {
+        "pages/api/**/*.js": {
+            "memory": 1024,
+            "maxDuration": 30
+        }
+    },
+    "env": {
+        "NEXT_PUBLIC_IGNORE_BUILD_ERROR": "true",
+        "NEXT_PUBLIC_CHAIN_ID": "8453",
+        "NEXT_PUBLIC_RPC_PROXY_URL": "/api/rpc/proxy",
+        "NEXT_PUBLIC_RPC_HEALTH_URL": "/api/rpc/health",
+        "NEXT_PUBLIC_RPC_FALLBACK_URL": "/api/rpc/fallback",
+        "NEXT_PUBLIC_DISABLE_SUBGRAPHS": "true",
+        "NEXT_PUBLIC_GRAPH_NODE_URL": "",
+        "NEXT_PUBLIC_WALLET_CONNECT_PROJECT_ID": "demo",
+        "NEXT_PUBLIC_RPC_POLLING_INTERVAL": "30000"
+    }
+}

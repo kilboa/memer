@@ -1,0 +1,25 @@
+type FeatureEvent @entity(immutable: false) {
+  id: ID!                           # Event ID (tx hash + log index)
+  transaction: Transaction!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  account: String!
+  featureId: BigInt!
+  enabled: Boolean!
+}
+
+type Transaction @entity(immutable: false) {
+  id: ID!                           # Transaction hash
+  from: String!
+  to: String!
+  value: BigInt!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  featureEvents: [FeatureEvent!]! @derivedFrom(field: "transaction")
+}
+
+type Contract @entity(immutable: false) {
+  id: ID!                           # Contract address
+  name: String!
+  # Add specific relationships for MemerFeatures
+}

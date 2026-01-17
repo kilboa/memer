@@ -1,0 +1,68 @@
+type UniswapPool @entity(immutable: false) {
+  id: ID!                           # Pool address
+  feeTier: Int!                     # Fee tier (e.g., 3000 for 0.3%, 10000 for 1%)
+  token0: String!                   # First token address
+  token1: String!                   # Second token address
+  sqrtPriceX96: BigInt!             # Current sqrt price
+  liquidity: BigInt!                # Current liquidity
+  tick: BigInt!                     # Current tick
+  createdAt: BigInt!                # Block timestamp when pool was created
+  createdAtBlock: BigInt!           # Block number when pool was created
+  swaps: [UniswapSwap!]! @derivedFrom(field: "pool")
+  mints: [UniswapMint!]! @derivedFrom(field: "pool")
+  burns: [UniswapBurn!]! @derivedFrom(field: "pool")
+}
+
+type UniswapSwap @entity(immutable: true) {
+  id: ID!                           # Event ID (tx hash + log index)
+  transaction: Transaction!
+  pool: UniswapPool!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  sender: String!
+  recipient: String!
+  amount0: BigInt!
+  amount1: BigInt!
+  sqrtPriceX96: BigInt!
+  liquidity: BigInt!
+  tick: BigInt!
+}
+
+type UniswapMint @entity(immutable: true) {
+  id: ID!                           # Event ID (tx hash + log index)
+  transaction: Transaction!
+  pool: UniswapPool!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  owner: String!
+  sender: String!
+  amount0: BigInt!
+  amount1: BigInt!
+  tickLower: BigInt!
+  tickUpper: BigInt!
+}
+
+type UniswapBurn @entity(immutable: true) {
+  id: ID!                           # Event ID (tx hash + log index)
+  transaction: Transaction!
+  pool: UniswapPool!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  owner: String!
+  amount0: BigInt!
+  amount1: BigInt!
+  tickLower: BigInt!
+  tickUpper: BigInt!
+}
+
+type Transaction @entity(immutable: true) {
+  id: ID!                           # Transaction hash
+  from: String!
+  to: String!
+  value: BigInt!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  swaps: [UniswapSwap!]! @derivedFrom(field: "transaction")
+  mints: [UniswapMint!]! @derivedFrom(field: "transaction")
+  burns: [UniswapBurn!]! @derivedFrom(field: "transaction")
+}

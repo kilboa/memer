@@ -1,0 +1,26 @@
+type ControllerEvent @entity(immutable: false) {
+  id: ID!                           # Event ID (tx hash + log index)
+  transaction: Transaction!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  target: String!
+  caller: String!
+  data: String!
+  eventType: String!
+}
+
+type Transaction @entity(immutable: false) {
+  id: ID!                           # Transaction hash
+  from: String!
+  to: String!
+  value: BigInt!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  controllerEvents: [ControllerEvent!]! @derivedFrom(field: "transaction")
+}
+
+type Contract @entity(immutable: false) {
+  id: ID!                           # Contract address
+  name: String!
+  # Add specific relationships for MemerController
+}

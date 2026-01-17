@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.22;
+
+import {Governor} from "@openzeppelin/contracts/governance/Governor.sol";
+import {GovernorSettings} from "@openzeppelin/contracts/governance/extensions/GovernorSettings.sol";
+import {GovernorCountingSimple} from "@openzeppelin/contracts/governance/extensions/GovernorCountingSimple.sol";
+import {GovernorVotes} from "@openzeppelin/contracts/governance/extensions/GovernorVotes.sol";
+import {GovernorVotesQuorumFraction} from
+    "@openzeppelin/contracts/governance/extensions/GovernorVotesQuorumFraction.sol";
+import {ERC20Votes} from "@openzeppelin/contracts/token/ERC20/extensions/ERC20Votes.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {ReentrancyGuard} from "openzeppelin-contracts/contracts/utils/ReentrancyGuard.sol";
+import {BrightID} from "@brightid/BrightID.sol";
+
+/**
+ * @title MemerCharityDAO
+ * @notice Comprehensive Governance System for Charitable Donations
+ * @dev Advanced DAO with multi-dimensional voting and robust charity management
+ */
+contract MemerCharityDAO is
+    Governor,
+    GovernorSettings,
+    GovernorCountingSimple,
+    GovernorVotes,
+    GovernorVotesQuorumFraction,
+    Ownable,
+    ReentrancyGuard
+{
+    /* === Error Codes === */
+    error MemerCharityDAO__InsufficientTokensToLock();
+    error MemerCharityDAO__TokensStillLocked();
+    error MemerCharityDAO__InvalidCharityAddress();
+    error MemerCharityDAO__DonationAmountTooLow();
+    error MemerCharityDAO__DescriptionTooLong();
+    error MemerCharityDAO__CharityNotApproved();
+    error MemerCharityDAO__IpfsHashAlreadyUsed();
+    error MemerCharityDAO__LockupPeriodNotElapsed();
+    error MemerCharityDAO__HumanVerificationRequired();
+    error MemerCharityDAO__TransferFailed();
+
+    /* === Constant Parameters === */
+    // Governance Configuration Constants
+    uint256 private constant FLASH_LOAN_GUARD_PERIOD = 1 days;
+    uint256 private constant MAX_HOLDING_DURATION = 365 days;
+    uint256 private constant MAX_DESCRIPTION_LENGTH = 2048;
+    uint256 private constant MIN_PROPOSAL_AMOUNT = 1000 * 1e18;
+
+    // Voting Power Calculation Constants
+    uint256 private constant BALANCE_WEIGHT = 50;
+    uint256 private constant ADDRESS_WEIGHT = 50;
+    uint256 private constant MAX_HOLDING_BONUS = 20;
+
+    /* === State Variables === */
+    // Core Token and Governance Configurations
+    IERC20 private immutable s_memerToken;
+    uint256 private s_minimumTokensToVote;
+    uint256 private s_maximumVotePower;
+    uint256 private s_lockupPeriod;
+
+    // Tracking Mappings
+    mapping(address => UserLockup) private s_userLockups;
+    mapping(address => CharityVerification) private s_charityVerifications;
+    mapping(uint256 => CharityProposal) private s_proposals;
+
+    // Mapping to track human-verified addresses
+    mapping(address => bool) public isHumanVerified;
+
+    // Unique tracking for IPFS hash usage
+    mapping(bytes32 => bool) private s_usedIpfsHashes;
+
+    // Humanity Verification BrightID contract
+    BrightID public s_brightID;
+
+    /* === Structs === */
+    // Comprehensive Charity Proposal Structure
+    struct CharityProposal {
+        address charityAddress;
+        uint256 donationAmount;
+        string charityName;
+        string description;
+        bytes32 ipfsHash;
+        bool executed;
+        uint256 creationTime;
+        ProposalStatus status;
+    }
+
+    // User Token Lockup Details
+    struct UserLockup {
+        uint256 amount;
+        uint256 lockTimestamp;
+        uint256 lockupEnd;
+    }
+
+    // Charity Verification Status
+    struct CharityVerification {
+        bool isApproved;
+        uint256 approvalTimestamp;
+        uint256 totalDonationsReceived;
+        bytes32 verificationHash;
+    }
+
+    /* === Enums === */
+    enum ProposalStatus {
+        Pending,
+        Active,
+        Succeeded,
+        Defeated,
+        Executed,
+        Canceled
+    }
+
+    /* === Events === */
+    event CharityProposalCreated(
+        uint256 indexed proposalId,
+        address indexed charityAddress,
+        uint256 donationAmount,
+        string charityName,
+        bytes32 ipfsHash
+    );
+    event CharityVerificationUpdated(address indexed charityAddress, bool isApproved, bytes32 verificationHash);
+    event TokensLocked(address indexed user, uint256 amount, uint256 lockupEnd);
+    event TokensUnlocked(address indexed user, uint256 amount);
+
+    /* === Modifiers === */
+    // Modifier to restrict voting to verified humans
+    modifier onlyVerifiedHuman() {
+        if (!isHumanVerified[msg.sender]) {
+            revert MemerCharityDAO__HumanVerificationRequired();
+        }
+        _;
+    }
+
+    /* === Events === */
+    /* === Constructor === */
+    constructor(
+        ERC20Votes tokenAddress,
+        uint256 _minimumTokensToVote,
+        uint256 _maximumVotePower,
+        uint256 _initialLockupPeriod,
+        address initialOwner,
+        address _brightIDAddress
+    )
+        Governor("MemerCharityDAO")
+        GovernorSettings(1, 45818, _minimumTokensToVote)
+        GovernorVotes(tokenAddress)
+        GovernorVotesQuorumFraction(4)
+        Ownable(initialOwner)
+    {
+        s_memerToken = IERC20(address(tokenAddress));
+        s_minimumTokensToVote = _minimumTokensToVote;
+        s_maximumVotePower = _maximumVotePower;
+        s_lockupPeriod = _initialLockupPeriod;
+        s_brightID = BrightID(_brightIDAddress);
+    }
+
+    /* === Token Locking Mechanism === */
+    /**
+     * @notice Locks tokens to enable voting and earn voting power
+     * @param amount Number of tokens to lock
+     */
+    function lockTokens(uint256 amount) external nonReentrant {
+        // Checks
+        // Check if the user already has a lockup
+        if (amount < s_minimumTokensToVote) {
+            revert MemerCharityDAO__InsufficientTokensToLock();
+        }
+
+        // Effects
+        // Create or update user lockup
+        s_userLockups[msg.sender] =
+            UserLockup({amount: amount, lockTimestamp: block.timestamp, lockupEnd: block.timestamp + s_lockupPeriod});
+
+        // Interactions
+        // Transfer tokens to contract
+        bool success = s_memerToken.transferFrom(msg.sender, address(this), amount);
+        if (!success) revert MemerCharityDAO__TransferFailed();
+
+        emit TokensLocked(msg.sender, amount, block.timestamp + s_lockupPeriod);
+    }
+
+    /**
+     * @notice Unlocks tokens after lockup period
+     */
+    function unlockTokens() external nonReentrant {
+        UserLockup storage lockup = s_userLockups[msg.sender];
+
+        if (block.timestamp < lockup.lockupEnd) {
+            revert MemerCharityDAO__LockupPeriodNotElapsed();
+        }
+
+        uint256 amount = lockup.amount;
+
+        // Reset lockup
+        delete s_userLockups[msg.sender];
+
+        // Return tokens to user
+        bool success = s_memerToken.transfer(msg.sender, amount);
+        if (!success) revert MemerCharityDAO__TransferFailed();
+
+        emit TokensUnlocked(msg.sender, amount);
+    }
+
+    // Function to verify a human (could be called by external service or admin)
+    function verifyHuman(address user, uint256 timestamp, uint8 v, bytes32 r, bytes32 s) external {
+        // If verification succeeds, mark the user as human-verified
+        isHumanVerified[user] = true;
+
+        // Use BrightID's verification method
+        s_brightID.verify(user, timestamp, v, r, s);
+    }
+
+    /* === Voting Power Calculation === */
+    /**
+     * @notice Calculates voting power with sophisticated multi-factor approach
+     * @param account Address to calculate voting power for
+     * @return Calculated voting power
+     */
+    function getVotingPower(address account) public view returns (uint256) {
+        // Check if the user is a verified human first
+        if (!isHumanVerified[account]) {
+            return 0; // Non-verified humans get zero voting power
+        }
+
+        UserLockup storage lockup = s_userLockups[account];
+
+        // Validate lockup conditions
+        if (block.timestamp < lockup.lockupEnd && block.timestamp >= lockup.lockTimestamp + FLASH_LOAN_GUARD_PERIOD) {
+            uint256 totalSupply = s_memerToken.totalSupply();
+
+            // Balance-weighted component
+            uint256 balanceComponent = (lockup.amount * BALANCE_WEIGHT) / totalSupply;
+
+            // Base voting power
+            uint256 baseVotingPower = balanceComponent + ADDRESS_WEIGHT;
+
+            // Duration-based bonus calculation
+            uint256 holdingDuration = block.timestamp - lockup.lockTimestamp;
+            uint256 cappedDuration = holdingDuration > MAX_HOLDING_DURATION ? MAX_HOLDING_DURATION : holdingDuration;
+
+            uint256 holdingBonus = (baseVotingPower * MAX_HOLDING_BONUS * cappedDuration) / (MAX_HOLDING_DURATION * 100);
+
+            return baseVotingPower + holdingBonus;
+        }
+
+        return 0;
+    }
+
+    // Override the OpenZeppelin Governor's getVotes method
+    function getVotes(address account, uint256) public view virtual override returns (uint256) {
+        // Use our custom getVotingPower method
+        return getVotingPower(account);
+    }
+
+    /* === Charity Verification === */
+    /**
+     * @notice Approve a charity with verification details
+     * @param charityAddress Address of the charity
+     * @param ipfsHash Verification document hash
+     */
+    function approveCharity(address charityAddress, bytes32 ipfsHash) external onlyOwner {
+        if (charityAddress == address(0)) {
+            revert MemerCharityDAO__InvalidCharityAddress();
+        }
+        if (s_usedIpfsHashes[ipfsHash]) {
+            revert MemerCharityDAO__IpfsHashAlreadyUsed();
+        }
+
+        s_charityVerifications[charityAddress] = CharityVerification({
+            isApproved: true,
+            approvalTimestamp: block.timestamp,
+            totalDonationsReceived: 0,
+            verificationHash: ipfsHash
+        });
+
+        s_usedIpfsHashes[ipfsHash] = true;
+
+        emit CharityVerificationUpdated(charityAddress, true, ipfsHash);
+    }
+
+    /**
+     * @notice Checks if a charity is approved
+     * @param charityAddress Address to verify
+     * @return Whether charity is approved
+     */
+    function isCharityApproved(address charityAddress) external view returns (bool) {
+        return s_charityVerifications[charityAddress].isApproved;
+    }
+
+    /* === Proposal Creation === */
+    function proposeCharity(
+        address charityAddress,
+        uint256 donationAmount,
+        string calldata charityName,
+        string calldata description,
+        bytes32 ipfsHash
+    ) external returns (uint256) {
+        // Validation checks
+        if (charityAddress == address(0)) {
+            revert MemerCharityDAO__InvalidCharityAddress();
+        }
+        if (donationAmount < MIN_PROPOSAL_AMOUNT) {
+            revert MemerCharityDAO__DonationAmountTooLow();
+        }
+        if (bytes(description).length > MAX_DESCRIPTION_LENGTH) {
+            revert MemerCharityDAO__DescriptionTooLong();
+        }
+        if (!s_charityVerifications[charityAddress].isApproved) {
+            revert MemerCharityDAO__CharityNotApproved();
+        }
+        if (s_usedIpfsHashes[ipfsHash]) {
+            revert MemerCharityDAO__IpfsHashAlreadyUsed();
+        }
+
+        // Proposal creation logic
+        bytes memory callData =
+            abi.encodeWithSignature("donateToCharity(address,uint256)", charityAddress, donationAmount);
+
+        address[] memory targets = new address[](1);
+        uint256[] memory values = new uint256[](1);
+        bytes[] memory calldatas = new bytes[](1);
+
+        targets[0] = address(this);
+        values[0] = 0;
+        calldatas[0] = callData;
+
+        uint256 proposalId = propose(targets, values, calldatas, description);
+
+        // Store proposal details
+        s_proposals[proposalId] = CharityProposal({
+            charityAddress: charityAddress,
+            donationAmount: donationAmount,
+            charityName: charityName,
+            description: description,
+            ipfsHash: ipfsHash,
+            executed: false,
+            creationTime: block.timestamp,
+            status: ProposalStatus.Pending
+        });
+
+        // Mark IPFS hash as used
+        s_usedIpfsHashes[ipfsHash] = true;
+
+        emit CharityProposalCreated(proposalId, charityAddress, donationAmount, charityName, ipfsHash);
+
+        return proposalId;
+    }
+
+    /* === Governance Overrides === */
+    function votingDelay() public view override(Governor, GovernorSettings) returns (uint256) {
+        return super.votingDelay();
+    }
+
+    function votingPeriod() public view override(Governor, GovernorSettings) returns (uint256) {
+        return super.votingPeriod();
+    }
+
+    function quorum(uint256 blockNumber)
+        public
+        view
+        override(Governor, GovernorVotesQuorumFraction)
+        returns (uint256)
+    {
+        return super.quorum(blockNumber);
+    }
+
+    function state(uint256 proposalId) public view override(Governor) returns (ProposalState) {
+        return super.state(proposalId);
+    }
+
+    /* === Override Functions === */
+
+    function proposalThreshold() public view override(Governor, GovernorSettings) returns (uint256) {
+        return super.proposalThreshold();
+    }
+
+    /* === Getter Functions === */
+    /**
+     * @notice Retrieves the minimum number of tokens required to lock for voting
+     * @return Minimum tokens to vote
+     */
+    function getMinimumTokensToVote() external view returns (uint256) {
+        return s_minimumTokensToVote;
+    }
+
+    /**
+     * @notice Retrieves the maximum voting power limit
+     * @return Maximum voting power
+     */
+    function getMaximumVotePower() external view returns (uint256) {
+        return s_maximumVotePower;
+    }
+
+    /**
+     * @notice Retrieves the current lockup period for tokens
+     * @return Lockup period in seconds
+     */
+    function getLockupPeriod() external view returns (uint256) {
+        return s_lockupPeriod;
+    }
+
+    /**
+     * @notice Retrieves a user's current lockup details
+     * @param user Address of the user
+     * @return UserLockup struct with lockup details
+     */
+    function getUserLockup(address user) external view returns (UserLockup memory) {
+        return s_userLockups[user];
+    }
+
+    /**
+     * @notice Retrieves charity verification details
+     * @param charityAddress Address of the charity
+     * @return CharityVerification struct
+     */
+    function getCharityVerification(address charityAddress) external view returns (CharityVerification memory) {
+        return s_charityVerifications[charityAddress];
+    }
+
+    /**
+     * @notice Checks if an IPFS hash has been used
+     * @param ipfsHash Hash to check
+     * @return Boolean indicating if the hash has been used
+     */
+    function isIpfsHashUsed(bytes32 ipfsHash) external view returns (bool) {
+        return s_usedIpfsHashes[ipfsHash];
+    }
+
+    /**
+     * @notice Retrieves a specific charity proposal
+     * @param proposalId ID of the proposal
+     * @return CharityProposal struct
+     */
+    function getProposal(uint256 proposalId) external view returns (CharityProposal memory) {
+        return s_proposals[proposalId];
+    }
+}

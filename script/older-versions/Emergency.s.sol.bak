@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.22;
+
+import {Script} from "forge-std/Script.sol";
+import {MemerCore} from "../../src/MemerCore.sol";
+
+contract EmergencyPause is Script {
+    function run() external {
+        uint256 deployerPrivateKey = vm.envUint("DEPLOYER_PRIVATE_KEY");
+        address memerToken = vm.envAddress("MEMER_TOKEN_ADDRESS");
+
+        vm.startBroadcast(deployerPrivateKey);
+        MemerCore(memerToken).pause();
+        vm.stopBroadcast();
+    }
+}

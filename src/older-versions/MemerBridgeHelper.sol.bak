@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.22;
+
+// IBaseL2Bridge.sol
+interface IBaseL2Bridge {
+    function depositTransaction(address to, uint256 value, uint64 gasLimit, bool isCreation, bytes memory data)
+        external
+        payable;
+}
+
+contract MemerBridgeHelper {
+    IBaseL2Bridge private immutable i_bridge;
+    address private immutable i_timelockController;
+
+    error MemerBridgeHelper__OnlyTimelock();
+    error MemerBridgeHelper__InvalidAddress();
+
+    constructor(address bridgeAddress, address timelockController) {
+        if (bridgeAddress == address(0)) revert MemerBridgeHelper__InvalidAddress();
+        if (timelockController == address(0)) revert MemerBridgeHelper__InvalidAddress();
+        i_bridge = IBaseL2Bridge(bridgeAddress);
+        i_timelockController = timelockController;
+    }
+
+    modifier onlyTimelock() {
+        if (msg.sender != i_timelockController) {
+            revert MemerBridgeHelper__OnlyTimelock();
+        }
+        _;
+    }
+
+    function bridgeETHToL2(address target, uint256 amount) external payable onlyTimelock {
+        i_bridge.depositTransaction{value: msg.value}(target, amount, 100000, false, "");
+    }
+}

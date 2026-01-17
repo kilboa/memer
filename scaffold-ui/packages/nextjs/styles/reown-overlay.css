@@ -1,0 +1,12 @@
+/* Reown AppKit Modal Overlay Styling */
+
+/* Semi-transparent dark overlay when modal is open */
+w3m-modal::part(overlay) {
+    background-color: rgba(0, 0, 0, 0.4) !important;
+    backdrop-filter: blur(4px) !important;
+}
+
+/* Ensure modal is visible above overlay */
+w3m-modal::part(container) {
+    z-index: 1001 !important;
+}

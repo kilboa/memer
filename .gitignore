@@ -1,0 +1,125 @@
+# =============================================================================
+# MEMERCOIN .GITIGNORE - PUBLIC REPOSITORY CONFIGURATION
+# =============================================================================
+# This configuration protects sensitive operational data while keeping
+# smart contracts, tests, and public-facing UIs open source.
+# =============================================================================
+
+# =============================================================================
+# FOUNDRY & SOLIDITY BUILD ARTIFACTS
+# =============================================================================
+cache/
+out/
+forge-output.txt
+
+# =============================================================================
+# AI ASSISTANT & DEVELOPMENT NOTES (PRIVATE)
+# =============================================================================
+# Cline AI assistant files - contains development notes and context
+memory-bank/
+memory-bank-archive/
+.clinerules/
+clinerules-bank/
+docs-for-AI-convos/
+
+# =============================================================================
+# DEPLOYMENT & OPERATIONAL DATA (PRIVATE)
+# =============================================================================
+# Deployment transaction logs and addresses
+broadcast/
+deployments/
+
+# Operational UI - private multisig/admin interface
+safe-ui-project/
+
+# Landing page - web1 style marketing site
+landing-ui/
+
+# Shell scripts - may contain deployment configurations
+shell-scripts/
+
+# =============================================================================
+# SECURITY & AUDIT REPORTS (PRIVATE)
+# =============================================================================
+# Security assessments should be disclosed through proper channels
+z_Security_Reports/
+*.security.md
+audit-reports/
+
+# =============================================================================
+# ENVIRONMENT & SECRETS
+# =============================================================================
+# Environment files with API keys and secrets
+.env
+**/.env
+.env.*
+**/.env.*
+*.tier2
+*.tier2.gpg
+
+# Private keys and certificates
+*.key
+*.pem
+*.gpg
+wallet-*.json
+
+# =============================================================================
+# LOGS & TEST ARTIFACTS
+# =============================================================================
+# Runtime logs
+*.log
+ngrok-anvil.log
+
+# Test output
+test-logs/
+test-results/
+test-traces/
+
+# =============================================================================
+# FRONTEND BUILD ARTIFACTS
+# =============================================================================
+# Next.js build artifacts (scaffold-ui and landing-ui)
+**/.next/
+**/node_modules/
+**/.yarn/
+**/dist/
+**/build/
+
+# =============================================================================
+# DATABASE & INFRASTRUCTURE
+# =============================================================================
+# Local graph node with postgres database
+graph-node-local/
+
+# =============================================================================
+# SYSTEM & IDE FILES
+# =============================================================================
+.DS_Store
+settings.json
+.vscode/settings.json
+*.swp
+*.swo
+*~
+
+# =============================================================================
+# GOOGLE DRIVE SYNC ARTIFACTS
+# =============================================================================
+.tmp.driveupload/
+.tmp.drivedownload/
+
+# =============================================================================
+# DEPENDENCY CONFLICTS
+# =============================================================================
+# Submodule directories that conflict with main repo
+lib/openzeppelin-contracts/lib/forge-std/
+lib/openzeppelin-contracts-upgradeable/lib/forge-std/
+lib/openzeppelin-contracts-upgradeable/lib/openzeppelin-contracts/
+
+# =============================================================================
+# DOCUMENTATION BUILD
+# =============================================================================
+docs/
+
+# =============================================================================
+# END OF CONFIGURATION
+# =============================================================================

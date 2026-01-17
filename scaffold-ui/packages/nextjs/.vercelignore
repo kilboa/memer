@@ -1,0 +1,6 @@
+# Ignore the blockexplorer directory
+app/blockexplorer
+app/blockexplorer/**/*
+.next
+node_modules
+utils/subgraph

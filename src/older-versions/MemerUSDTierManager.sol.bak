@@ -1,0 +1,1260 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.22;
+
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {UUPSUpgradeable} from "@ozupgradeable/contracts/proxy/utils/UUPSUpgradeable.sol";
+import {OwnableUpgradeable} from "@ozupgradeable/contracts/access/OwnableUpgradeable.sol";
+import {IMemerUSDTierManager} from "./interfaces/IMemerUSDTierManager.sol";
+import {BurstDetectionLib} from "./libraries/BurstDetectionLib.sol";
+import {DEXPricingLib, DEXPoolConfig} from "./libraries/DEXPricingLib.sol";
+import {AggregatorV3Interface} from
+    "lib/chainlink-brownie-contracts/contracts/src/v0.8/shared/interfaces/AggregatorV3Interface.sol";
+
+/**
+ * @title MemerUSDTierManager
+ * @dev Manages USD-based tier system with Chainlink price feeds
+ */
+contract MemerUSDTierManager is IMemerUSDTierManager, UUPSUpgradeable, OwnableUpgradeable {
+    /* Error Codes */
+    error MemerUSDTierManager__PriceFeedFailed();
+    error MemerUSDTierManager__InvalidPriceFeed();
+    error MemerUSDTierManager__PoolNotSet();
+    error MemerUSDTierManager__InvalidPool();
+    error MemerUSDTierManager__InvalidTier();
+    error MemerUSDTierManager__InvalidParams();
+    error MemerUSDTierManager__ScoreDecrease();
+    error MemerUSDTierManager__InvalidMemerCore();
+    error MemerUSDTierManager__Unauthorized();
+    error MemerUSDTierManager__ParamTooHigh(string parameter, uint256 value, uint256 maximum);
+    error MemerUSDTierManager__InvalidAddress();
+
+    /* Constants */
+    uint8 private constant TIER_RETAIL = 0;
+    uint8 private constant TIER_VERIFIED = 1;
+    uint8 private constant TIER_INSTITUTIONAL = 2;
+    uint8 private constant MAX_TIERS = 3;
+
+    /* Burst Detection Constants */
+    uint256 private constant BURST_WINDOW = 30; // seconds
+    uint256 private constant MAX_BURST_DURATION = 600; // 10 minutes
+    uint8 private constant MAX_STORED_BURSTS = 10;
+
+    /* NEW: Configurable Safety Bounds for Governance */
+    uint256 private s_maxTradeLimit = 10000 * 1e18; // $10K max per trade (configurable)
+    uint256 private s_maxDailyLimit = 50000 * 1e18; // $50K max per day (configurable)
+    uint256 private s_maxCooldownPeriod = 24 hours; // 24 hour max cooldown (configurable)
+
+    /* DEX-Specific Pricing Configuration */
+    mapping(address => DEXPoolConfig) private s_dexPools; // dexRouter => pool config
+    address private s_defaultDEX; // Fallback DEX (Uniswap router)
+    address[] private s_activeDEXList; // List of active DEX routers for iteration
+
+    /* State Variables */
+    IERC20 private s_memerCore;
+    AggregatorV3Interface private s_ethUsdPriceFeed;
+    bool private s_isProductionNetwork; // NEW: Environment-based validation flag
+    mapping(uint8 => USDTierConfig) private s_usdTierConfigs;
+    mapping(address => GraduationTracking) private s_graduationTracking;
+    mapping(address => uint256) private s_lastTransactionTime; // Cooldown tracking
+    mapping(address => NetPositionWindow) private s_netPositions; // 24-hour rolling net position tracking
+    mapping(address => WalletBurstTracking) private s_burstTracking; // Burst detection tracking
+    address private s_poolAddress;
+    address private s_memerFeatures; // Authorized caller
+    address private s_memerController; // Authorized caller
+
+    // Storage gap for upgrade safety
+    uint256[45] private __gap; // Reduced by 5 for new mappings and production flag
+
+    /* Events */
+    event MemerFeaturesUpdated(address indexed oldFeatures, address indexed newFeatures);
+    event MemerControllerUpdated(address indexed oldController, address indexed newController);
+
+    // Enhanced governance events
+    event USDTierConfigUpdatedEnhanced(
+        uint8 indexed tier,
+        uint256 maxTradeUSD,
+        uint256 maxDailyUSD,
+        uint256 cooldownPeriod,
+        uint256 graduationScore,
+        address indexed updater,
+        uint256 timestamp
+    );
+
+    event SafetyBoundsUpdated(
+        uint256 oldMaxTrade,
+        uint256 oldMaxDaily,
+        uint256 oldMaxCooldown,
+        uint256 newMaxTrade,
+        uint256 newMaxDaily,
+        uint256 newMaxCooldown
+    );
+
+    // NEW: DEX-specific pricing events
+    event DEXPoolConfigured(
+        address indexed dexRouter, address indexed poolAddress, bool isActive, uint256 priceWeight, string dexName
+    );
+
+    event DefaultDEXUpdated(address indexed oldDefault, address indexed newDefault);
+
+    /// @custom:oz-upgrades-unsafe-allow constructor
+    constructor() {
+        _disableInitializers();
+    }
+
+    /**
+     * @dev Initializes the contract
+     * @param _memerCore Address of the MemerCore contract
+     * @param _memerFeatures Address of the MemerFeatures contract
+     * @param initialOwner Initial owner of the contract
+     */
+    function initialize(address _memerCore, address _memerFeatures, address initialOwner) public initializer {
+        __Ownable_init(initialOwner);
+        __UUPSUpgradeable_init();
+
+        if (_memerCore == address(0)) revert MemerUSDTierManager__InvalidMemerCore();
+        if (_memerFeatures == address(0)) revert MemerUSDTierManager__Unauthorized();
+
+        s_memerCore = IERC20(_memerCore);
+        s_memerFeatures = _memerFeatures;
+
+        // Set production network flag based on chain ID
+        // Base Mainnet (8453) or Base Sepolia (84532) = production networks
+        s_isProductionNetwork = (block.chainid == 8453 || block.chainid == 84532);
+
+        // Initialize safety bounds for governance
+        s_maxTradeLimit = 10000 * 1e18; // $10K max per trade (configurable)
+        s_maxDailyLimit = 50000 * 1e18; // $50K max per day (configurable)
+        s_maxCooldownPeriod = 24 hours; // 24 hour max cooldown (configurable)
+
+        // Initialize USD-based tier system
+        _initializeUSDTierSystem();
+    }
+
+    /**
+     * @dev Initialize USD-based tier system with Chainlink integration
+     */
+    function _initializeUSDTierSystem() private {
+        // Set Base mainnet ETH/USD price feed address
+        s_ethUsdPriceFeed = AggregatorV3Interface(0x71041dddad3595F9CEd3DcCFBe3D1F4b0a16Bb70);
+
+        // Configure USD-based tier parameters
+        s_usdTierConfigs[TIER_RETAIL] = USDTierConfig({
+            maxTradeUSD: 50 * 1e18, // $50 per trade
+            maxDailyUSD: 250 * 1e18, // $250 per day
+            cooldownPeriod: 1 hours, // 1 hour cooldown
+            graduationScore: 0 // Starting tier, no graduation needed
+        });
+
+        s_usdTierConfigs[TIER_VERIFIED] = USDTierConfig({
+            maxTradeUSD: 200 * 1e18, // $200 per trade
+            maxDailyUSD: 1000 * 1e18, // $1000 per day
+            cooldownPeriod: 30 minutes, // 30 minute cooldown
+            graduationScore: 250 // Days × USD Balance ≥ 250
+        });
+
+        s_usdTierConfigs[TIER_INSTITUTIONAL] = USDTierConfig({
+            maxTradeUSD: 1000 * 1e18, // $1000 per trade
+            maxDailyUSD: 5000 * 1e18, // $5000 per day
+            cooldownPeriod: 0, // No cooldown
+            graduationScore: 1250 // Days × USD Balance ≥ 1250
+        });
+    }
+
+    /* Modifiers */
+    modifier onlyAuthorized() {
+        if (msg.sender != s_memerFeatures && msg.sender != s_memerController && msg.sender != owner()) {
+            revert MemerUSDTierManager__Unauthorized();
+        }
+        _;
+    }
+
+    /* Price Functions */
+    function getETHUSDPrice() public view returns (uint256) {
+        if (address(s_ethUsdPriceFeed) == address(0)) {
+            revert MemerUSDTierManager__InvalidPriceFeed();
+        }
+
+        // SECURITY FIX: Properly handle all return values from Chainlink price feed
+        try s_ethUsdPriceFeed.latestRoundData() returns (
+            uint80 roundId, int256 price, uint256, /* startedAt */ uint256 updatedAt, uint80 answeredInRound
+        ) {
+            // Always validate price > 0 (critical for all environments)
+            if (price <= 0) revert MemerUSDTierManager__PriceFeedFailed();
+
+            // Apply strict validation only on production networks (Base Mainnet/Sepolia)
+            if (s_isProductionNetwork) {
+                if (updatedAt == 0) revert MemerUSDTierManager__PriceFeedFailed();
+                if (roundId == 0) revert MemerUSDTierManager__PriceFeedFailed();
+                if (answeredInRound < roundId) revert MemerUSDTierManager__PriceFeedFailed();
+                if (block.timestamp - updatedAt > 3600) revert MemerUSDTierManager__PriceFeedFailed(); // 1 hour staleness check
+            }
+            // For local/test environments (chainId 31337), skip strict validation
+
+            return uint256(price) * 1e10; // Convert from 8 to 18 decimals
+        } catch {
+            revert MemerUSDTierManager__PriceFeedFailed();
+        }
+    }
+
+    function getMemerUSDPrice() public view returns (uint256) {
+        // Backward compatible: use default DEX if set, otherwise use legacy pool
+        if (s_defaultDEX != address(0)) {
+            return getMemerUSDPriceForDEX(s_defaultDEX);
+        }
+
+        // Legacy behavior: use single pool address
+        return _calculatePriceFromPool(s_poolAddress);
+    }
+
+    /**
+     * @notice Get MEMER USD price from a specific DEX
+     * @param dexRouter Address of the DEX router to get price from
+     * @return USD price of MEMER token (18 decimals)
+     */
+    function getMemerUSDPriceForDEX(address dexRouter) public view returns (uint256) {
+        return DEXPricingLib.getMemerUSDPriceForDEX(
+            s_dexPools, dexRouter, s_defaultDEX, s_poolAddress, s_memerCore, this.getETHUSDPrice
+        );
+    }
+
+    /**
+     * @notice Get weighted average MEMER USD price across all active DEXes
+     * @return Weighted average USD price of MEMER token (18 decimals)
+     */
+    function getMemerUSDPriceWeightedAverage() public returns (uint256) {
+        return DEXPricingLib.getMemerUSDPriceWeightedAverage(
+            s_dexPools, s_activeDEXList, s_defaultDEX, s_poolAddress, s_memerCore, this.getETHUSDPrice
+        );
+    }
+
+    /**
+     * @notice Internal function to calculate price from a specific pool
+     * @param poolAddress Address of the pool to calculate price from
+     * @return USD price of MEMER token (18 decimals)
+     */
+    function _calculatePriceFromPool(address poolAddress) internal view returns (uint256) {
+        return DEXPricingLib.calculatePriceFromPool(poolAddress, s_memerCore, this.getETHUSDPrice);
+    }
+
+    function convertUSDToMEMER(uint256 usdAmount) external view returns (uint256) {
+        uint256 memerUsdPrice = getMemerUSDPrice();
+        // SECURITY NOTE: This comparison is LEGITIMATE and SECURE because:
+        // 1. We use <= instead of == to handle dust amounts and invalid prices
+        // 2. This protects against division by zero and invalid price data
+        // 3. 1e12 threshold (0.000001 USD) is a reasonable dust limit for price validation
+        if (memerUsdPrice <= 1e12) return 0; // Below 0.000001 USD considered invalid
+        return (usdAmount * 1e18) / memerUsdPrice;
+    }
+
+    function convertMEMERToUSD(uint256 memerAmount) public view returns (uint256) {
+        uint256 memerUsdPrice = getMemerUSDPrice();
+        return (memerAmount * memerUsdPrice) / 1e18;
+    }
+
+    /* Net Position Tracking Functions */
+    /**
+     * @notice Validate if a transaction would exceed 24-hour net position limits
+     * @param wallet Address to validate for
+     * @param positionChange Position change in USD (positive for buying, negative for selling)
+     * @return true if transaction is within 24-hour net position limits
+     */
+    function validateNetPositionLimit(address wallet, int256 positionChange) public view returns (bool) {
+        uint8 tier = s_graduationTracking[wallet].maxTierAchieved;
+        USDTierConfig memory tierConfig = s_usdTierConfigs[tier];
+        NetPositionWindow memory window = s_netPositions[wallet];
+
+        // If more than 24 hours since window start, this would start fresh window
+        if (block.timestamp > window.windowStartTime + 24 hours) {
+            // New window - only check if this single transaction exceeds limit
+            return _abs(positionChange) <= tierConfig.maxDailyUSD;
+        }
+
+        // Existing window - check if adding this change would exceed limits
+        int256 newNetPosition = window.netPosition + positionChange;
+        return _abs(newNetPosition) <= tierConfig.maxDailyUSD;
+    }
+
+    /**
+     * @notice Update net position tracking for 24-hour rolling window
+     * @param wallet Address to update tracking for
+     * @param positionChange Position change in USD (positive for buying, negative for selling)
+     */
+    function updateNetPosition(address wallet, int256 positionChange) public onlyAuthorized {
+        NetPositionWindow storage window = s_netPositions[wallet];
+
+        // If more than 24 hours since window start, reset window
+        if (block.timestamp > window.windowStartTime + 24 hours) {
+            window.netPosition = positionChange;
+            window.windowStartTime = block.timestamp;
+        } else {
+            // SECURITY FIX: Use safe addition to prevent overflow
+            // Check for overflow before adding
+            int256 newNetPosition;
+            if (positionChange >= 0) {
+                // Adding positive value - check for positive overflow
+                if (window.netPosition > type(int256).max - positionChange) {
+                    newNetPosition = type(int256).max;
+                } else {
+                    newNetPosition = window.netPosition + positionChange;
+                }
+            } else {
+                // Adding negative value - check for negative overflow
+                if (window.netPosition < type(int256).min - positionChange) {
+                    newNetPosition = type(int256).min;
+                } else {
+                    newNetPosition = window.netPosition + positionChange;
+                }
+            }
+            window.netPosition = newNetPosition;
+        }
+
+        window.lastUpdateTime = block.timestamp;
+    }
+
+    /**
+     * @notice Get current net position for a wallet
+     * @param wallet Address to get net position for
+     * @return Current net position in USD (positive = net buyer, negative = net seller)
+     */
+    function getNetPosition(address wallet) external view returns (int256) {
+        NetPositionWindow memory window = s_netPositions[wallet];
+
+        // If more than 24 hours since window start, position is effectively 0
+        if (block.timestamp > window.windowStartTime + 24 hours) {
+            return 0;
+        }
+
+        return window.netPosition;
+    }
+
+    /**
+     * @notice Get complete net position window information
+     * @param wallet Address to get window info for
+     * @return window Complete NetPositionWindow struct
+     */
+    function getNetPositionWindow(address wallet) external view returns (NetPositionWindow memory) {
+        return s_netPositions[wallet];
+    }
+
+    /**
+     * @notice Helper function to get absolute value of signed integer
+     * @param value Signed integer value
+     * @return Absolute value as unsigned integer
+     */
+    function _abs(int256 value) internal pure returns (uint256) {
+        return value >= 0 ? uint256(value) : uint256(-value);
+    }
+
+    /* Legacy Functions for Compatibility */
+    /**
+     * @notice Get current daily usage for a wallet (legacy compatibility)
+     * @param wallet Address to check daily usage for
+     * @return Current daily usage in USD (absolute value of net position)
+     */
+    function getDailyUsage(address wallet) external view returns (uint256) {
+        return _abs(this.getNetPosition(wallet));
+    }
+
+    /**
+     * @notice Update daily usage for a wallet (legacy compatibility)
+     * @param wallet Address to update usage for
+     * @param usdAmount USD amount to add to daily usage
+     */
+    function updateDailyUsage(address wallet, uint256 usdAmount) external onlyAuthorized {
+        // Legacy compatibility - convert to net position update
+        // Assume this is a sell transaction (negative position change)
+        this.updateNetPosition(wallet, -int256(usdAmount));
+    }
+
+    /**
+     * @notice Validate if a transaction would exceed daily limits (legacy compatibility)
+     * @param wallet Address to validate for
+     * @param usdAmount USD amount of the proposed transaction
+     * @return true if transaction is within daily limits
+     */
+    function validateDailyLimit(address wallet, uint256 usdAmount) external view returns (bool) {
+        // For legacy compatibility, assume this is a sell transaction (negative position change)
+        return this.validateNetPositionLimit(wallet, -int256(usdAmount));
+    }
+
+    /* Cooldown Functions */
+    /**
+     * @notice Validate if a wallet can make a transaction based on cooldown period
+     * @param wallet Address to check cooldown for
+     * @return true if wallet can transact, false if still in cooldown
+     */
+    function validateCooldown(address wallet) public view returns (bool) {
+        GraduationTracking storage tracking = s_graduationTracking[wallet];
+        USDTierConfig memory tierConfig = s_usdTierConfigs[tracking.maxTierAchieved];
+
+        // Institutional tier has no cooldown
+        if (tierConfig.cooldownPeriod == 0) return true;
+
+        uint256 lastTx = s_lastTransactionTime[wallet];
+        // First transaction is always allowed
+        if (lastTx == 0) return true;
+
+        return block.timestamp >= lastTx + tierConfig.cooldownPeriod;
+    }
+
+    /**
+     * @notice Update the last transaction time for a wallet
+     * @param wallet Address to update transaction time for
+     */
+    function updateLastTransactionTime(address wallet) public onlyAuthorized {
+        s_lastTransactionTime[wallet] = block.timestamp;
+    }
+
+    /**
+     * @notice Get remaining cooldown time for a wallet
+     * @param wallet Address to check cooldown remaining for
+     * @return Remaining cooldown time in seconds, 0 if no cooldown
+     */
+    function getCooldownRemaining(address wallet) external view returns (uint256) {
+        GraduationTracking storage tracking = s_graduationTracking[wallet];
+        USDTierConfig memory tierConfig = s_usdTierConfigs[tracking.maxTierAchieved];
+
+        // Institutional tier has no cooldown
+        if (tierConfig.cooldownPeriod == 0) return 0;
+
+        uint256 lastTx = s_lastTransactionTime[wallet];
+        // First transaction has no cooldown
+        if (lastTx == 0) return 0;
+
+        uint256 elapsed = block.timestamp - lastTx;
+        return elapsed >= tierConfig.cooldownPeriod ? 0 : tierConfig.cooldownPeriod - elapsed;
+    }
+
+    /**
+     * @notice Get the last transaction time for a wallet
+     * @param wallet Address to get last transaction time for
+     * @return Last transaction timestamp
+     */
+    function getLastTransactionTime(address wallet) external view returns (uint256) {
+        return s_lastTransactionTime[wallet];
+    }
+
+    /* Graduation Functions */
+    function calculateGraduationScore(address wallet) public view returns (uint256) {
+        uint256 currentBalance = s_memerCore.balanceOf(wallet);
+        // SECURITY FIX: Use safe comparison instead of strict equality
+        // Very small balances (dust) should be treated as zero for graduation purposes
+        if (currentBalance <= 1e12) return 0; // Below 0.000001 MEMER considered dust
+
+        GraduationTracking storage tracking = s_graduationTracking[wallet];
+        // SECURITY NOTE: This equality check is LEGITIMATE and SECURE because:
+        // 1. tracking.contiguousHoldingStart == 0 is the standard way to detect uninitialized state
+        // 2. Zero is the default value for uninitialized uint248 storage variables
+        // 3. This is not user input that could be manipulated
+        // 4. This is the correct way to detect if graduation tracking has been initialized
+        // slither-disable-next-line dangerous-strict-equalities
+        if (tracking.contiguousHoldingStart == 0) return 0; // Not initialized
+        if (tracking.contiguousHoldingStart > block.timestamp) return 0; // Invalid future timestamp
+
+        // Only give credit for COMPLETE days held
+        // Day 0 (when tokens first arrive) = 0 credit
+        // After 24 hours = 1 day credit
+        // After 48 hours = 2 days credit, etc.
+        uint256 timeHeld = block.timestamp - tracking.contiguousHoldingStart;
+        uint256 balanceUSD = convertMEMERToUSD(currentBalance);
+
+        // SECURITY FIX: Reorder mathematical operations to prevent divide-before-multiply
+        // This preserves the exact same mathematical result: (timeHeld / 1 days) * (balanceUSD / 1e18)
+        // But satisfies Slither by doing multiplication before division
+        // Result is still days × dollars (no decimals)
+        return (timeHeld * balanceUSD) / (1 days * 1e18);
+    }
+
+    function evaluateAndUpgradeTier(address wallet) public onlyAuthorized {
+        uint256 currentBalance = s_memerCore.balanceOf(wallet);
+        GraduationTracking storage tracking = s_graduationTracking[wallet];
+
+        // SECURITY FIX: Use safe comparison for balance check
+        if (currentBalance <= 1e12) {
+            // Below 0.000001 MEMER considered dust
+            tracking.contiguousHoldingStart = 0;
+            return;
+        }
+
+        // Initialize tier tracking if needed
+        if (tracking.contiguousHoldingStart == 0) {
+            tracking.contiguousHoldingStart = uint248(block.timestamp);
+            tracking.maxTierAchieved = TIER_RETAIL;
+            // Don't return here - continue to check for immediate graduation
+        }
+
+        uint256 graduationScore = calculateGraduationScore(wallet);
+        uint8 currentTier = tracking.maxTierAchieved;
+
+        // FIX: Check for direct Retail → Institutional graduation first (skip Verified)
+        if (currentTier == TIER_RETAIL && graduationScore >= s_usdTierConfigs[TIER_INSTITUTIONAL].graduationScore) {
+            tracking.maxTierAchieved = TIER_INSTITUTIONAL;
+            return; // Skip to highest tier directly
+        }
+
+        // Check Retail → Verified graduation
+        if (currentTier == TIER_RETAIL && graduationScore >= s_usdTierConfigs[TIER_VERIFIED].graduationScore) {
+            tracking.maxTierAchieved = TIER_VERIFIED;
+            currentTier = TIER_VERIFIED;
+        }
+
+        // Check Verified → Institutional graduation
+        if (currentTier == TIER_VERIFIED && graduationScore >= s_usdTierConfigs[TIER_INSTITUTIONAL].graduationScore) {
+            tracking.maxTierAchieved = TIER_INSTITUTIONAL;
+        }
+    }
+
+    function updateContiguousHolding(address wallet, uint256 newBalance) public onlyAuthorized {
+        GraduationTracking storage tracking = s_graduationTracking[wallet];
+
+        // SECURITY FIX: Use safe comparison for balance check
+        if (newBalance <= 1e12) {
+            // Below 0.000001 MEMER considered dust
+            tracking.contiguousHoldingStart = 0;
+        } else if (tracking.contiguousHoldingStart == 0) {
+            // RESTORE: Exact equality for uninitialized timestamp
+            tracking.contiguousHoldingStart = uint248(block.timestamp);
+        }
+    }
+
+    /* Transfer Validation Functions */
+    /**
+     * @notice Complete transfer validation and tracking update
+     * @param wallet Address to validate and update
+     * @param amountUSD USD amount of the transaction
+     * @param positionChange Position change for tracking (positive for buying, negative for selling)
+     */
+    function validateAndUpdateTransferLimits(address wallet, uint256 amountUSD, int256 positionChange)
+        external
+        onlyAuthorized
+    {
+        // Update tier evaluation first
+        evaluateAndUpgradeTier(wallet);
+
+        // Validate transaction limits
+        _validateTransactionLimits(wallet, amountUSD, positionChange);
+
+        // Update all tracking
+        _updateAllTracking(wallet, amountUSD, positionChange);
+    }
+
+    /**
+     * @notice Internal function to validate transaction limits
+     * @param wallet Address to validate
+     * @param amountUSD USD amount of the transaction
+     * @param positionChange Position change for tracking
+     */
+    function _validateTransactionLimits(address wallet, uint256 amountUSD, int256 positionChange) internal view {
+        // Get current tier limits - cache to reduce storage reads
+        USDTierConfig memory tierConfig = s_usdTierConfigs[s_graduationTracking[wallet].maxTierAchieved];
+
+        // Validate transaction amount against tier limit
+        if (amountUSD > tierConfig.maxTradeUSD) {
+            revert MemerUSDTierManager__InvalidParams();
+        }
+
+        // Validate 24-hour net position limits
+        if (!validateNetPositionLimit(wallet, positionChange)) {
+            revert MemerUSDTierManager__InvalidParams();
+        }
+
+        // Validate cooldown
+        if (!validateCooldown(wallet)) {
+            revert MemerUSDTierManager__InvalidParams();
+        }
+    }
+
+    /**
+     * @notice Internal function to update all tracking
+     * @param wallet Address to update tracking for
+     * @param amountUSD USD amount of the transaction
+     * @param positionChange Position change for tracking
+     */
+    function _updateAllTracking(address wallet, uint256 amountUSD, int256 positionChange) internal {
+        // Update burst tracking (monitoring only)
+        BurstDetectionLib.updateBurstTracking(s_burstTracking[wallet], amountUSD, wallet);
+
+        // Update all tracking with net position change
+        updateNetPosition(wallet, positionChange);
+        updateLastTransactionTime(wallet);
+        updateContiguousHolding(wallet, s_memerCore.balanceOf(wallet));
+    }
+
+    /**
+     * @notice Get user's current tier
+     * @param wallet Address to get tier for
+     * @return Current tier of the user
+     */
+    function getUserTier(address wallet) external view returns (uint8) {
+        return s_graduationTracking[wallet].maxTierAchieved;
+    }
+
+    /**
+     * @notice Get wallet activity information including burst tracking
+     * @param user Address to get activity for
+     * @return netBurstPosition Current burst volume (0 if no active burst)
+     * @return burstStartTime Start time of active burst (0 if no active burst)
+     * @return netDailyPosition Current daily net position in USD
+     * @return dailyStartTime Current day timestamp
+     * @return currentTier User's current tier
+     * @return lastTierEvalTime Last transaction time
+     */
+    function getWalletActivity(address user)
+        external
+        view
+        returns (
+            int256 netBurstPosition,
+            uint256 burstStartTime,
+            int256 netDailyPosition,
+            uint256 dailyStartTime,
+            uint8 currentTier,
+            uint256 lastTierEvalTime
+        )
+    {
+        // Cache storage reads to reduce stack usage
+        NetPositionWindow memory window = s_netPositions[user];
+        GraduationTracking storage tracking = s_graduationTracking[user];
+
+        // Get current net position (0 if window expired)
+        netDailyPosition = block.timestamp > window.windowStartTime + 24 hours ? int256(0) : window.netPosition;
+
+        // Get burst information - inline to reduce variables
+        if (s_burstTracking[user].inActiveBurst) {
+            netBurstPosition = int256(s_burstTracking[user].activeBurst.totalVolumeUSD);
+            burstStartTime = s_burstTracking[user].activeBurst.startTime;
+        } else {
+            netBurstPosition = 0;
+            burstStartTime = 0;
+        }
+
+        return (
+            netBurstPosition,
+            burstStartTime,
+            netDailyPosition,
+            window.windowStartTime,
+            tracking.maxTierAchieved,
+            s_lastTransactionTime[user]
+        );
+    }
+
+    /* Tier Configuration Functions */
+    function setETHUSDPriceFeed(address newPriceFeed) external onlyOwner {
+        if (newPriceFeed == address(0)) {
+            revert MemerUSDTierManager__InvalidPriceFeed();
+        }
+
+        // SECURITY FIX: Properly handle all return values from Chainlink price feed validation
+        try AggregatorV3Interface(newPriceFeed).latestRoundData() returns (
+            uint80 roundId, int256 price, uint256, /* startedAt */ uint256 updatedAt, uint80 answeredInRound
+        ) {
+            // Always validate price > 0 (critical for all environments)
+            if (price <= 0) revert MemerUSDTierManager__PriceFeedFailed();
+
+            // Apply strict validation only on production networks (Base Mainnet/Sepolia)
+            if (s_isProductionNetwork) {
+                if (updatedAt == 0) revert MemerUSDTierManager__PriceFeedFailed();
+                if (roundId == 0) revert MemerUSDTierManager__PriceFeedFailed();
+                if (answeredInRound < roundId) revert MemerUSDTierManager__PriceFeedFailed();
+                if (block.timestamp - updatedAt > 3600) revert MemerUSDTierManager__PriceFeedFailed(); // 1 hour staleness check
+            }
+            // For local/test environments (chainId 31337), skip strict validation
+        } catch {
+            revert MemerUSDTierManager__PriceFeedFailed();
+        }
+
+        address oldPriceFeed = address(s_ethUsdPriceFeed);
+        s_ethUsdPriceFeed = AggregatorV3Interface(newPriceFeed);
+
+        emit ETHUSDPriceFeedUpdated(oldPriceFeed, newPriceFeed);
+    }
+
+    function updateUSDTierConfig(uint8 tier, USDTierConfig memory newConfig) external onlyOwner {
+        // Existing validations (preserved)
+        if (tier >= MAX_TIERS) {
+            revert MemerUSDTierManager__InvalidTier();
+        }
+
+        if (newConfig.maxTradeUSD == 0 || newConfig.maxDailyUSD == 0) {
+            revert MemerUSDTierManager__InvalidParams();
+        }
+
+        if (newConfig.maxDailyUSD < newConfig.maxTradeUSD) {
+            revert MemerUSDTierManager__InvalidParams();
+        }
+
+        USDTierConfig storage currentConfig = s_usdTierConfigs[tier];
+        if (newConfig.graduationScore < currentConfig.graduationScore) {
+            revert MemerUSDTierManager__ScoreDecrease();
+        }
+
+        // NEW: Simple bounds checking for safety
+        if (newConfig.maxTradeUSD > s_maxTradeLimit) {
+            revert MemerUSDTierManager__ParamTooHigh("maxTradeUSD", newConfig.maxTradeUSD, s_maxTradeLimit);
+        }
+        if (newConfig.maxDailyUSD > s_maxDailyLimit) {
+            revert MemerUSDTierManager__ParamTooHigh("maxDailyUSD", newConfig.maxDailyUSD, s_maxDailyLimit);
+        }
+        if (newConfig.cooldownPeriod > s_maxCooldownPeriod) {
+            revert MemerUSDTierManager__ParamTooHigh("cooldownPeriod", newConfig.cooldownPeriod, s_maxCooldownPeriod);
+        }
+
+        // Update configuration
+        s_usdTierConfigs[tier] = newConfig;
+
+        // Enhanced event with change details
+        emit USDTierConfigUpdatedEnhanced(
+            tier,
+            newConfig.maxTradeUSD,
+            newConfig.maxDailyUSD,
+            newConfig.cooldownPeriod,
+            newConfig.graduationScore,
+            msg.sender,
+            block.timestamp
+        );
+    }
+
+    function setPoolAddress(address newPoolAddress) external onlyOwner {
+        if (newPoolAddress == address(0)) {
+            revert MemerUSDTierManager__InvalidPool();
+        }
+
+        // Validate pool contains MEMER token
+        try IUniswapV2Pair(newPoolAddress).token0() returns (address token0) {
+            try IUniswapV2Pair(newPoolAddress).token1() returns (address token1) {
+                if (token0 != address(s_memerCore) && token1 != address(s_memerCore)) {
+                    revert MemerUSDTierManager__InvalidPool();
+                }
+            } catch {
+                revert MemerUSDTierManager__InvalidPool();
+            }
+        } catch {
+            revert MemerUSDTierManager__InvalidPool();
+        }
+
+        // Validate pool has reserves
+        try IUniswapV2Pair(newPoolAddress).getReserves() returns (uint112 reserve0, uint112 reserve1, uint32) {
+            if (reserve0 == 0 || reserve1 == 0) {
+                revert MemerUSDTierManager__InvalidPool();
+            }
+        } catch {
+            revert MemerUSDTierManager__InvalidPool();
+        }
+
+        address oldPool = s_poolAddress;
+        s_poolAddress = newPoolAddress;
+
+        emit PoolAddressUpdated(oldPool, newPoolAddress);
+    }
+
+    /* View Functions */
+    function getUSDTierConfig(uint8 tier) external view returns (USDTierConfig memory) {
+        if (tier >= MAX_TIERS) {
+            revert MemerUSDTierManager__InvalidTier();
+        }
+        return s_usdTierConfigs[tier];
+    }
+
+    function getETHUSDPriceFeedAddress() external view returns (address) {
+        return address(s_ethUsdPriceFeed);
+    }
+
+    function getPoolAddress() external view returns (address) {
+        return s_poolAddress;
+    }
+
+    function getGraduationTracking(address wallet)
+        external
+        view
+        returns (uint256 contiguousHoldingStart, uint8 maxTierAchieved)
+    {
+        GraduationTracking storage tracking = s_graduationTracking[wallet];
+        return (tracking.contiguousHoldingStart, tracking.maxTierAchieved);
+    }
+
+    /* Frontend Helper Functions */
+    function previewTierAfterTransaction(address wallet, int256 transactionAmount)
+        external
+        view
+        returns (uint8 newTier, uint256 graduationScore, uint256 daysUntilNextTier)
+    {
+        // Calculate new balance inline to reduce variables
+        uint256 currentBalance = s_memerCore.balanceOf(wallet);
+        uint256 newBalance = transactionAmount >= 0
+            ? currentBalance + uint256(transactionAmount)
+            : currentBalance >= uint256(-transactionAmount) ? currentBalance - uint256(-transactionAmount) : 0;
+
+        // Cache storage read
+        GraduationTracking storage tracking = s_graduationTracking[wallet];
+
+        if (newBalance == 0 || tracking.contiguousHoldingStart == 0) {
+            return (TIER_RETAIL, 0, 0);
+        }
+
+        // SECURITY FIX: Use same calculation as calculateGraduationScore to prevent overflow
+        uint256 timeHeld = block.timestamp - tracking.contiguousHoldingStart;
+        uint256 balanceUSD = convertMEMERToUSD(newBalance);
+
+        // SECURITY FIX: Reorder mathematical operations to prevent divide-before-multiply
+        // This preserves the exact same mathematical result: (timeHeld / 1 days) * (balanceUSD / 1e18)
+        // But satisfies Slither by doing multiplication before division
+        graduationScore = (timeHeld * balanceUSD) / (1 days * 1e18);
+
+        // Determine tier based on score
+        if (graduationScore >= s_usdTierConfigs[TIER_INSTITUTIONAL].graduationScore) {
+            newTier = TIER_INSTITUTIONAL;
+        } else if (graduationScore >= s_usdTierConfigs[TIER_VERIFIED].graduationScore) {
+            newTier = TIER_VERIFIED;
+        } else {
+            newTier = TIER_RETAIL;
+        }
+
+        // Ensure tier doesn't decrease
+        if (newTier < tracking.maxTierAchieved) {
+            newTier = tracking.maxTierAchieved;
+        }
+
+        // Calculate days until next tier
+        if (newTier == TIER_INSTITUTIONAL || newBalance == 0) {
+            daysUntilNextTier = 0;
+        } else {
+            uint256 nextThreshold = s_usdTierConfigs[newTier + 1].graduationScore;
+            uint256 balanceUSDForDays = balanceUSD / 1e18;
+
+            daysUntilNextTier = balanceUSDForDays > 0 && nextThreshold > graduationScore
+                ? (nextThreshold - graduationScore) / balanceUSDForDays
+                : type(uint256).max;
+        }
+    }
+
+    function getGraduationProgress(address wallet)
+        external
+        view
+        returns (
+            uint256 currentScore,
+            uint256 nextTierThreshold,
+            uint256 daysHeld,
+            uint256 currentBalanceUSD,
+            uint256 dailyScoreIncrease
+        )
+    {
+        uint256 currentBalance = s_memerCore.balanceOf(wallet);
+        GraduationTracking storage tracking = s_graduationTracking[wallet];
+        uint8 currentTier = tracking.maxTierAchieved;
+
+        currentScore = calculateGraduationScore(wallet);
+
+        if (tracking.contiguousHoldingStart == 0) {
+            daysHeld = 0;
+        } else {
+            daysHeld = (block.timestamp - tracking.contiguousHoldingStart) / 1 days;
+        }
+
+        currentBalanceUSD = convertMEMERToUSD(currentBalance);
+        dailyScoreIncrease = currentBalanceUSD / 1e18;
+
+        if (currentTier == TIER_INSTITUTIONAL) {
+            nextTierThreshold = 0;
+        } else {
+            uint8 nextTier = currentTier + 1;
+            nextTierThreshold = s_usdTierConfigs[nextTier].graduationScore;
+        }
+    }
+
+    function getCurrentTierLimits(address wallet)
+        external
+        view
+        returns (
+            uint256 maxTradeUSD,
+            uint256 maxDailyUSD,
+            uint256 usedDailyUSD,
+            uint256 cooldownRemaining,
+            uint256 globalLimitUSD
+        )
+    {
+        GraduationTracking storage tracking = s_graduationTracking[wallet];
+        uint8 tier = tracking.maxTierAchieved;
+        USDTierConfig memory tierConfig = s_usdTierConfigs[tier];
+
+        maxTradeUSD = tierConfig.maxTradeUSD;
+        maxDailyUSD = tierConfig.maxDailyUSD;
+
+        // Calculate actual cooldown remaining
+        if (tierConfig.cooldownPeriod == 0) {
+            cooldownRemaining = 0;
+        } else {
+            uint256 lastTx = s_lastTransactionTime[wallet];
+            if (lastTx == 0) {
+                cooldownRemaining = 0;
+            } else {
+                uint256 elapsed = block.timestamp - lastTx;
+                cooldownRemaining = elapsed >= tierConfig.cooldownPeriod ? 0 : tierConfig.cooldownPeriod - elapsed;
+            }
+        }
+
+        // Note: usedDailyUSD would need to be tracked in MemerFeatures
+        // For now, return 0 as placeholder
+        usedDailyUSD = 0;
+
+        // This would need to be passed from MemerFeatures
+        globalLimitUSD = 0;
+    }
+
+    function getTierInfo(address wallet) external view returns (TierInfo memory) {
+        GraduationTracking storage tracking = s_graduationTracking[wallet];
+        uint8 currentTier = tracking.maxTierAchieved;
+
+        return TierInfo({
+            currentTier: currentTier,
+            maxTierAchieved: tracking.maxTierAchieved,
+            timeInCurrentTier: tracking.contiguousHoldingStart > 0 ? block.timestamp - tracking.contiguousHoldingStart : 0,
+            tierName: _getTierName(currentTier),
+            contiguousHoldingStart: tracking.contiguousHoldingStart
+        });
+    }
+
+    function getProgressInfo(address wallet) external view returns (ProgressInfo memory) {
+        GraduationTracking storage tracking = s_graduationTracking[wallet];
+        uint8 currentTier = tracking.maxTierAchieved;
+
+        uint256 currentScore = calculateGraduationScore(wallet);
+        uint256 currentBalanceUSD = convertMEMERToUSD(s_memerCore.balanceOf(wallet));
+        uint256 daysHeld =
+            tracking.contiguousHoldingStart > 0 ? (block.timestamp - tracking.contiguousHoldingStart) / 1 days : 0;
+        uint256 dailyIncrease = currentBalanceUSD / 1e18;
+
+        uint256 nextThreshold = 0;
+        uint256 estimatedDays = 0;
+        if (currentTier < TIER_INSTITUTIONAL) {
+            nextThreshold = s_usdTierConfigs[currentTier + 1].graduationScore;
+            if (dailyIncrease > 0 && nextThreshold > currentScore) {
+                estimatedDays = (nextThreshold - currentScore) / dailyIncrease;
+            }
+        }
+
+        return ProgressInfo({
+            currentScore: currentScore,
+            nextTierThreshold: nextThreshold,
+            daysHeld: daysHeld,
+            currentBalanceUSD: currentBalanceUSD,
+            dailyScoreIncrease: dailyIncrease,
+            estimatedDaysToNextTier: estimatedDays
+        });
+    }
+
+    function getLimitsInfo(address wallet) external view returns (LimitsInfo memory) {
+        uint8 currentTier = s_graduationTracking[wallet].maxTierAchieved;
+        USDTierConfig memory tierConfig = s_usdTierConfigs[currentTier];
+
+        return LimitsInfo({
+            maxTradeUSD: tierConfig.maxTradeUSD,
+            maxDailyUSD: tierConfig.maxDailyUSD,
+            usedDailyUSD: 0,
+            cooldownRemaining: 0,
+            globalLimitUSD: 0
+        });
+    }
+
+    function getPricingInfo() external view returns (PricingInfo memory) {
+        return PricingInfo({
+            memerUsdPrice: getMemerUSDPrice(),
+            ethUsdPrice: getETHUSDPrice(),
+            lastPriceUpdate: block.timestamp,
+            poolAddress: s_poolAddress
+        });
+    }
+
+    function getWalletTierInfo(address wallet)
+        external
+        view
+        returns (
+            TierInfo memory tierInfo,
+            ProgressInfo memory progressInfo,
+            LimitsInfo memory limitsInfo,
+            PricingInfo memory pricingInfo
+        )
+    {
+        return
+            (this.getTierInfo(wallet), this.getProgressInfo(wallet), this.getLimitsInfo(wallet), this.getPricingInfo());
+    }
+
+    function updateBurstTracking(address wallet, uint256 amountUSD) external onlyAuthorized {
+        // Only monitor institutional tier and whitelisted wallets
+        if (!this.shouldMonitorBurst(wallet)) return;
+        BurstDetectionLib.updateBurstTracking(s_burstTracking[wallet], amountUSD, wallet);
+    }
+
+    function _getTierName(uint8 tier) internal pure returns (string memory) {
+        if (tier == TIER_RETAIL) return "R";
+        if (tier == TIER_VERIFIED) return "V";
+        if (tier == TIER_INSTITUTIONAL) return "I";
+        return "U";
+    }
+
+    /* Burst Detection Functions */
+    /**
+     * @notice Get burst history for a wallet
+     * @param wallet Address to get burst history for
+     * @return Array of last 10 completed bursts
+     */
+    function getBurstHistory(address wallet) external view returns (BurstEvent[10] memory) {
+        return s_burstTracking[wallet].completedBursts;
+    }
+
+    /**
+     * @notice Get active burst information for a wallet
+     * @param wallet Address to get active burst for
+     * @return activeBurst Current active burst
+     * @return inActiveBurst Whether wallet is currently in an active burst
+     */
+    function getActiveBurst(address wallet) external view returns (BurstEvent memory activeBurst, bool inActiveBurst) {
+        WalletBurstTracking storage tracking = s_burstTracking[wallet];
+        return (tracking.activeBurst, tracking.inActiveBurst);
+    }
+
+    /**
+     * @notice Get burst statistics for a wallet
+     * @param wallet Address to get statistics for
+     * @return statistics Aggregated burst statistics
+     */
+    function getBurstStatistics(address wallet) external view returns (BurstStatistics memory statistics) {
+        return BurstDetectionLib.getBurstStatistics(s_burstTracking[wallet]);
+    }
+
+    /**
+     * @notice Check if a wallet should be monitored for burst detection
+     * @param wallet Address to check
+     * @return true if wallet should be monitored
+     */
+    function shouldMonitorBurst(address wallet) public view returns (bool) {
+        // Monitor all institutional tier wallets
+        uint8 tier = s_graduationTracking[wallet].maxTierAchieved;
+        if (tier == TIER_INSTITUTIONAL) {
+            return true;
+        }
+
+        // Also monitor whitelisted wallets (for testing and special cases)
+        if (s_memerFeatures != address(0)) {
+            try IMemerFeatures(s_memerFeatures).whitelist(wallet) returns (bool isWhitelisted) {
+                if (isWhitelisted) {
+                    return true;
+                }
+            } catch {
+                // If call fails, continue with other checks
+            }
+        }
+
+        return false;
+    }
+
+    /* DEX Pool Management Functions */
+    /**
+     * @notice Configure a DEX pool for price calculations
+     * @param dexRouter Address of the DEX router
+     * @param poolAddress Address of the MEMER/ETH pool on this DEX
+     * @param isActive Whether this DEX should be used for price calculations
+     * @param priceWeight Weight for weighted average calculations (basis points, 10000 = 100%)
+     * @param dexName Human-readable name of the DEX
+     */
+    function configureDEXPool(
+        address dexRouter,
+        address poolAddress,
+        bool isActive,
+        uint256 priceWeight,
+        string memory dexName
+    ) external onlyOwner {
+        require(dexRouter != address(0), "Invalid DEX router address");
+        require(priceWeight <= 10000, "Price weight cannot exceed 100%");
+
+        // If setting a pool address, validate it contains MEMER token
+        if (poolAddress != address(0)) {
+            DEXPricingLib.validatePoolContainsMemer(poolAddress, s_memerCore);
+        }
+
+        bool wasActive = s_dexPools[dexRouter].isActive;
+
+        // Update DEX configuration
+        s_dexPools[dexRouter] = DEXPoolConfig({
+            poolAddress: poolAddress,
+            isActive: isActive,
+            lastPriceUpdate: block.timestamp,
+            priceWeight: priceWeight
+        });
+
+        // Update active DEX list
+        if (isActive && !wasActive) {
+            // Add to active list
+            s_activeDEXList.push(dexRouter);
+        } else if (!isActive && wasActive) {
+            // Remove from active list
+            DEXPricingLib.removeFromActiveDEXList(s_activeDEXList, dexRouter);
+        }
+
+        emit DEXPoolConfigured(dexRouter, poolAddress, isActive, priceWeight, dexName);
+    }
+
+    /**
+     * @notice Set the default DEX for fallback price calculations
+     * @param dexRouter Address of the DEX router to use as default
+     */
+    function setDefaultDEX(address dexRouter) external onlyOwner {
+        require(dexRouter != address(0), "Invalid DEX router address");
+        require(s_dexPools[dexRouter].isActive, "DEX must be active to set as default");
+
+        address oldDefault = s_defaultDEX;
+        s_defaultDEX = dexRouter;
+
+        emit DefaultDEXUpdated(oldDefault, dexRouter);
+    }
+
+    /**
+     * @notice Get DEX pool configuration
+     * @param dexRouter Address of the DEX router
+     * @return DEX pool configuration
+     */
+    function getDEXPoolConfig(address dexRouter) external view returns (DEXPoolConfig memory) {
+        return s_dexPools[dexRouter];
+    }
+
+    /**
+     * @notice Get list of all active DEX routers
+     * @return Array of active DEX router addresses
+     */
+    function getActiveDEXList() external view returns (address[] memory) {
+        return s_activeDEXList;
+    }
+
+    /**
+     * @notice Get the current default DEX
+     * @return Address of the default DEX router
+     */
+    function getDefaultDEX() external view returns (address) {
+        return s_defaultDEX;
+    }
+
+    /**
+     * @notice Internal function to validate pool contains MEMER token
+     * @param poolAddress Address of the pool to validate
+     */
+    function _validatePoolContainsMemer(address poolAddress) internal view {
+        try IUniswapV2Pair(poolAddress).token0() returns (address token0) {
+            try IUniswapV2Pair(poolAddress).token1() returns (address token1) {
+                if (token0 != address(s_memerCore) && token1 != address(s_memerCore)) {
+                    revert MemerUSDTierManager__InvalidPool();
+                }
+            } catch {
+                revert MemerUSDTierManager__InvalidPool();
+            }
+        } catch {
+            revert MemerUSDTierManager__InvalidPool();
+        }
+    }
+
+    /**
+     * @notice Internal function to remove DEX from active list
+     * @param dexRouter Address of the DEX router to remove
+     */
+    function _removeFromActiveDEXList(address dexRouter) internal {
+        for (uint256 i = 0; i < s_activeDEXList.length; i++) {
+            if (s_activeDEXList[i] == dexRouter) {
+                // Move last element to current position and pop
+                s_activeDEXList[i] = s_activeDEXList[s_activeDEXList.length - 1];
+                s_activeDEXList.pop();
+                break;
+            }
+        }
+    }
+
+    /* Governance Functions */
+    /**
+     * @notice Update safety bounds for tier configuration limits
+     * @param newMaxTrade New maximum trade limit in USD (18 decimals)
+     * @param newMaxDaily New maximum daily limit in USD (18 decimals)
+     * @param newMaxCooldown New maximum cooldown period in seconds
+     */
+    function updateSafetyBounds(uint256 newMaxTrade, uint256 newMaxDaily, uint256 newMaxCooldown) external onlyOwner {
+        // Absolute upper limits to prevent completely removing safety
+        require(newMaxTrade <= 1000000 * 1e18, "Trade limit too high"); // $1M absolute max
+        require(newMaxDaily <= 5000000 * 1e18, "Daily limit too high"); // $5M absolute max
+        require(newMaxCooldown <= 7 days, "Cooldown too long"); // 1 week absolute max
+        require(newMaxDaily >= newMaxTrade, "Daily must be >= trade"); // Basic sanity check
+
+        uint256 oldMaxTrade = s_maxTradeLimit;
+        uint256 oldMaxDaily = s_maxDailyLimit;
+        uint256 oldMaxCooldown = s_maxCooldownPeriod;
+
+        s_maxTradeLimit = newMaxTrade;
+        s_maxDailyLimit = newMaxDaily;
+        s_maxCooldownPeriod = newMaxCooldown;
+
+        emit SafetyBoundsUpdated(oldMaxTrade, oldMaxDaily, oldMaxCooldown, newMaxTrade, newMaxDaily, newMaxCooldown);
+    }
+
+    /**
+     * @notice Get current safety bounds
+     * @return maxTradeLimit Current maximum trade limit
+     * @return maxDailyLimit Current maximum daily limit
+     * @return maxCooldownPeriod Current maximum cooldown period
+     */
+    function getSafetyBounds()
+        external
+        view
+        returns (uint256 maxTradeLimit, uint256 maxDailyLimit, uint256 maxCooldownPeriod)
+    {
+        return (s_maxTradeLimit, s_maxDailyLimit, s_maxCooldownPeriod);
+    }
+
+    function updateMemerFeatures(address newMemerFeatures) external onlyOwner {
+        if (newMemerFeatures == address(0)) revert MemerUSDTierManager__InvalidAddress();
+        address oldFeatures = s_memerFeatures;
+        s_memerFeatures = newMemerFeatures;
+        emit MemerFeaturesUpdated(oldFeatures, newMemerFeatures);
+    }
+
+    function updateMemerController(address newMemerController) external onlyOwner {
+        if (newMemerController == address(0)) revert MemerUSDTierManager__InvalidAddress();
+        address oldController = s_memerController;
+        s_memerController = newMemerController;
+        emit MemerControllerUpdated(oldController, newMemerController);
+    }
+
+    /* Testing Functions */
+    /**
+     * @notice Set user tier for testing purposes only
+     * @param wallet Address to set tier for
+     * @param tier Tier to set (0=Retail, 1=Verified, 2=Institutional)
+     * @dev This function should only be used in testing environments
+     */
+    function setUserTierForTesting(address wallet, uint8 tier) external onlyOwner {
+        require(tier < MAX_TIERS, "Invalid tier");
+        s_graduationTracking[wallet].maxTierAchieved = tier;
+
+        // Initialize contiguous holding start if not set
+        if (s_graduationTracking[wallet].contiguousHoldingStart == 0) {
+            s_graduationTracking[wallet].contiguousHoldingStart = uint248(block.timestamp);
+        }
+    }
+
+    /**
+     * @notice Reset burst tracking for a wallet for testing purposes only
+     * @param wallet Address to reset burst tracking for
+     * @dev This function should only be used in testing environments
+     */
+    function resetBurstTrackingForTesting(address wallet) external onlyOwner {
+        BurstDetectionLib.resetBurstTrackingForTesting(s_burstTracking[wallet]);
+    }
+
+    /* Upgrade Control */
+    function _authorizeUpgrade(address newImplementation) internal override onlyOwner {}
+}
+
+// Simple interface for DEX pair interaction
+interface IUniswapV2Pair {
+    function getReserves() external view returns (uint112 reserve0, uint112 reserve1, uint32 blockTimestampLast);
+    function token0() external view returns (address);
+    function token1() external view returns (address);
+}
+
+// Simple interface for MemerFeatures interaction
+interface IMemerFeatures {
+    function whitelist(address account) external view returns (bool);
+}

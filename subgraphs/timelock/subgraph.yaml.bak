@@ -1,0 +1,33 @@
+specVersion: 0.0.5
+schema:
+  file: ./schema.graphql
+dataSources:
+  - kind: ethereum
+    name: MultiSigTimelockController
+    network: localhost
+    source:
+      address: "0xacb5b53f9f193b99bcd8ef8544ddf4c398de24a3" # TimelockController address
+      abi: MultiSigTimelockController
+      startBlock: 1 # Using block 1 for local development
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.7
+      language: wasm/assemblyscript
+      entities:
+        - TimelockOperation
+        - Transaction
+        - Contract
+      abis:
+        - name: MultiSigTimelockController
+          file: ./abis/MultiSigTimelockController.json
+      eventHandlers:
+        - event: CallScheduled(indexed bytes32,indexed uint256,address,uint256,bytes,bytes32,uint256)
+          handler: handleCallScheduled
+        - event: CallExecuted(indexed bytes32,indexed uint256,address,uint256,bytes)
+          handler: handleCallExecuted
+        - event: Cancelled(indexed bytes32)
+          handler: handleCancelled
+      # Block handlers have been removed as they were causing excessive processing
+      # If you need to update operation statuses periodically, consider using a cron job
+      # or implementing a more efficient approach
+      file: ./src/timelock-controller.ts

@@ -1,0 +1,64 @@
+specVersion: 0.0.5
+schema:
+  file: ./schema.graphql
+dataSources:
+  - kind: ethereum
+    name: UniswapLowFeePool
+    network: localhost
+    source:
+      address: "0xabc84968376556b5e5b3c3bda750d091a06de536" # Will be replaced by script
+      abi: IUniswapV3Pool
+      startBlock: 16000000 # Replace with the actual deployment block
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.7
+      language: wasm/assemblyscript
+      entities:
+        - UniswapPool
+        - UniswapSwap
+        - UniswapMint
+        - UniswapBurn
+        - Transaction
+      abis:
+        - name: IUniswapV3Pool
+          file: ./abis/IUniswapV3Pool.json
+      eventHandlers:
+        - event: Initialize(uint160,int24)
+          handler: handleInitialize
+        - event: Swap(indexed address,indexed address,int256,int256,uint160,uint128,int24)
+          handler: handleSwap
+        - event: Mint(indexed address,indexed address,indexed int24,int24,uint128,uint256,uint256)
+          handler: handleMint
+        - event: Burn(indexed address,indexed int24,indexed int24,uint128,uint256,uint256)
+          handler: handleBurn
+      file: ./src/uniswap-low-fee-pool.ts
+  - kind: ethereum
+    name: UniswapHighFeePool
+    network: localhost
+    source:
+      address: "0xabc84968376556b5e5b3c3bda750d091a06de536" # Will be replaced by script
+      abi: IUniswapV3Pool
+      startBlock: 16000000 # Replace with the actual deployment block
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.7
+      language: wasm/assemblyscript
+      entities:
+        - UniswapPool
+        - UniswapSwap
+        - UniswapMint
+        - UniswapBurn
+        - Transaction
+      abis:
+        - name: IUniswapV3Pool
+          file: ./abis/IUniswapV3Pool.json
+      eventHandlers:
+        - event: Initialize(uint160,int24)
+          handler: handleInitialize
+        - event: Swap(indexed address,indexed address,int256,int256,uint160,uint128,int24)
+          handler: handleSwap
+        - event: Mint(indexed address,indexed address,indexed int24,int24,uint128,uint256,uint256)
+          handler: handleMint
+        - event: Burn(indexed address,indexed int24,indexed int24,uint128,uint256,uint256)
+          handler: handleBurn
+      file: ./src/uniswap-high-fee-pool.ts

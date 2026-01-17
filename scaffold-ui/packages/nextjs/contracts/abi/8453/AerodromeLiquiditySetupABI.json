@@ -1,0 +1,1898 @@
+{"abi": [
+  {
+    "type": "constructor",
+    "inputs": [
+      {
+        "name": "_memerToken",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "_baseToken",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "_aerodromeFactory",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "initialManager",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "DEFAULT_ADMIN_ROLE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "LIQUIDITY_MANAGER_ROLE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "addLiquidity",
+    "inputs": [
+      {
+        "name": "memerAmount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "baseAmount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "memerMin",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "baseMin",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "deadline",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "approveTokens",
+    "inputs": [
+      {
+        "name": "memerAmount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "baseAmount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "autoCompoundFees",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "feeThresholdETH",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "gasMultiplier",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "compounded",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "liquidityAdded",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "collectAllFees",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "totalClaimed0",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "totalClaimed1",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "collectAndReinvestFees",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "minToken0",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "minToken1",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "liquidityAdded",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "collectPoolFees",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "claimed0",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "claimed1",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "disableAutoCompounding",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "enableAutoCompounding",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "minFeeThresholdETH",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "gasMultiplier",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "minInterval",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "targetPool",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "getAllPoolsHealth",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "healthArray",
+        "type": "tuple[]",
+        "internalType": "struct AerodromeLiquiditySetup.PoolHealth[]",
+        "components": [
+          {
+            "name": "pool",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "token0",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "token1",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "reserve0",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "reserve1",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lpBalance",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lpTotalSupply",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "sharePercentage",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "estimatedValue0",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "estimatedValue1",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "unclaimedFees0",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "unclaimedFees1",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "isStable",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "lastUpdated",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getAutoCompoundConfig",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "config",
+        "type": "tuple",
+        "internalType": "struct AerodromeLiquiditySetup.AutoCompoundConfig",
+        "components": [
+          {
+            "name": "enabled",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "minFeeThresholdETH",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "gasMultiplier",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "minCompoundInterval",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "maxSlippageBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "targetPool",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "lastCompoundTime",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getDashboardStats",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "totalPools",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "totalValueETH",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "totalUnclaimedFeesETH",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "autoCompoundingPools",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "readyToCompoundPools",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "lastGlobalCompoundTime",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getDetailedPoolInfo",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "info",
+        "type": "tuple",
+        "internalType": "struct AerodromeLiquiditySetup.DetailedPoolInfo",
+        "components": [
+          {
+            "name": "pool",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "token0",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "token1",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "token0Symbol",
+            "type": "string",
+            "internalType": "string"
+          },
+          {
+            "name": "token1Symbol",
+            "type": "string",
+            "internalType": "string"
+          },
+          {
+            "name": "isStable",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "reserve0",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "reserve1",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lpBalance",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lpTotalSupply",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "sharePercentage",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "estimatedValue0",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "estimatedValue1",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "unclaimedFees0",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "unclaimedFees1",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "autoCompoundEnabled",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "lastCompoundTime",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "estimatedValueETH",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "unclaimedFeesETH",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getLPTokenBalance",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getPoolCount",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getPoolHealth",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "health",
+        "type": "tuple",
+        "internalType": "struct AerodromeLiquiditySetup.PoolHealth",
+        "components": [
+          {
+            "name": "pool",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "token0",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "token1",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "reserve0",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "reserve1",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lpBalance",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lpTotalSupply",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "sharePercentage",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "estimatedValue0",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "estimatedValue1",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "unclaimedFees0",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "unclaimedFees1",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "isStable",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "lastUpdated",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getPoolsReadyForCompounding",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "readyPools",
+        "type": "address[]",
+        "internalType": "address[]"
+      },
+      {
+        "name": "feeValues",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getPoolsWithLiquidity",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address[]",
+        "internalType": "address[]"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getPortfolioOverview",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "overview",
+        "type": "tuple",
+        "internalType": "struct AerodromeLiquiditySetup.PortfolioOverview",
+        "components": [
+          {
+            "name": "totalPools",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "totalLPTokens",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "totalValueETH",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "totalUnclaimedFeesETH",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "averagePoolShare",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "pools",
+            "type": "tuple[]",
+            "internalType": "struct AerodromeLiquiditySetup.DetailedPoolInfo[]",
+            "components": [
+              {
+                "name": "pool",
+                "type": "address",
+                "internalType": "address"
+              },
+              {
+                "name": "token0",
+                "type": "address",
+                "internalType": "address"
+              },
+              {
+                "name": "token1",
+                "type": "address",
+                "internalType": "address"
+              },
+              {
+                "name": "token0Symbol",
+                "type": "string",
+                "internalType": "string"
+              },
+              {
+                "name": "token1Symbol",
+                "type": "string",
+                "internalType": "string"
+              },
+              {
+                "name": "isStable",
+                "type": "bool",
+                "internalType": "bool"
+              },
+              {
+                "name": "reserve0",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "reserve1",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "lpBalance",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "lpTotalSupply",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "sharePercentage",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "estimatedValue0",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "estimatedValue1",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "unclaimedFees0",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "unclaimedFees1",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "autoCompoundEnabled",
+                "type": "bool",
+                "internalType": "bool"
+              },
+              {
+                "name": "lastCompoundTime",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "estimatedValueETH",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "unclaimedFeesETH",
+                "type": "uint256",
+                "internalType": "uint256"
+              }
+            ]
+          },
+          {
+            "name": "lastUpdated",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "autoCompoundingPools",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "readyToCompoundPools",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getPortfolioSummary",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "summary",
+        "type": "tuple",
+        "internalType": "struct AerodromeLiquiditySetup.PortfolioSummary",
+        "components": [
+          {
+            "name": "totalPools",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "totalLPTokens",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "totalValueETH",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "totalUnclaimedFeesETH",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "averagePoolShare",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lastUpdated",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getRoleAdmin",
+    "inputs": [
+      {
+        "name": "role",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getTotalLPTokens",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "total",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getTotalUnclaimedFees",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "totalFee0",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "totalFee1",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getUnclaimedFees",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "fee0",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "fee1",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "grantRole",
+    "inputs": [
+      {
+        "name": "role",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "hasRole",
+    "inputs": [
+      {
+        "name": "role",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "isAutoCompoundReady",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "isReady",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "timeUntilReady",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "feeValueETH",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "isFeeCollectionViable",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "gasThresholdMultiplier",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "isViable",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "feeValueETH",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "recoverERC20",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "renounceRole",
+    "inputs": [
+      {
+        "name": "role",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "callerConfirmation",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "revokeRole",
+    "inputs": [
+      {
+        "name": "role",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "s_aerodromeFactory",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "contract IAerodromeFactory"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "s_autoCompoundConfigs",
+    "inputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "enabled",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "minFeeThresholdETH",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "gasMultiplier",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "minCompoundInterval",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "maxSlippageBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "targetPool",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "lastCompoundTime",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "s_baseToken",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "contract IERC20"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "s_globalLastCompoundTime",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "s_memerToken",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "contract IERC20"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "supportsInterface",
+    "inputs": [
+      {
+        "name": "interfaceId",
+        "type": "bytes4",
+        "internalType": "bytes4"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "transferTokens",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "recipient",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "triggerAutoCompound",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "success",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "liquidityAdded",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "updateAutoCompoundConfig",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "newThreshold",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "newInterval",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "event",
+    "name": "AllFeesCollected",
+    "inputs": [
+      {
+        "name": "totalAmount0",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "totalAmount1",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "timestamp",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "AutoCompoundConfigUpdated",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "newThreshold",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "newInterval",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "AutoCompoundExecuted",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "feeValueETH",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "liquidityAdded",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "timestamp",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "AutoCompoundingDisabled",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "AutoCompoundingEnabled",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "threshold",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "gasMultiplier",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "interval",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "CallerIncentivePaid",
+    "inputs": [
+      {
+        "name": "caller",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "pool",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "incentiveAmount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "ERC20Recovered",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "EmergencyWithdrawal",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "lpAmount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "recipient",
+        "type": "address",
+        "indexed": false,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "FeesCollected",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "amount0",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "amount1",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "timestamp",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "FeesReinvested",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "amount0",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "amount1",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "liquidityAdded",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "timestamp",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "LiquidityAdded",
+    "inputs": [
+      {
+        "name": "memerAmount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "baseAmount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "liquidity",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "LiquidityOptimized",
+    "inputs": [
+      {
+        "name": "fromPool",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "toPool",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "PoolHealthUpdated",
+    "inputs": [
+      {
+        "name": "pool",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "newSharePercentage",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "estimatedValueETH",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "RoleAdminChanged",
+    "inputs": [
+      {
+        "name": "role",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "previousAdminRole",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "newAdminRole",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "RoleGranted",
+    "inputs": [
+      {
+        "name": "role",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "account",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "sender",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "RoleRevoked",
+    "inputs": [
+      {
+        "name": "role",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "account",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "sender",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "TokensApproved",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "spender",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "TokensTransferred",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "recipient",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "error",
+    "name": "AccessControlBadConfirmation",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AccessControlUnauthorizedAccount",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "neededRole",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__BaseAmtNotAboveZero",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__BaseTknApprAmtNotAboveZero",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__BaseTknApprFailed",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__InsufficientBaseTknBalance",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__InsufficientMemerBalance",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__InvalidAerodromeRouterAddress",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__InvalidBaseTokenAddress",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__InvalidDeadline",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__InvalidManagerAddress",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__InvalidMemerTokenAddress",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__InvalidRecipientAddress",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__InvalidTokenAddress",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__MemerAmtNotAboveZero",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__MemerApprAmtNotAboveZero",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__MemerApprFailed",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__RecoveryAmountMustBePositive",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__TransferAmountMustBePositive",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AerodromeLiquiditySetup__TransferFailed",
+    "inputs": []
+  }
+]}

@@ -1,0 +1,38 @@
+type TimelockOperation @entity(immutable: false) {
+  id: ID!                           # Operation hash
+  target: Contract!
+  value: BigInt!
+  data: Bytes!
+  predecessor: Bytes!
+  salt: Bytes!
+  scheduledAt: BigInt!
+  executionTime: BigInt!
+  executedAt: BigInt
+  status: TimelockStatus!
+  scheduledTransaction: Transaction!
+  executedTransaction: Transaction
+}
+
+enum TimelockStatus {
+  SCHEDULED
+  EXECUTABLE
+  EXECUTED
+  CANCELLED
+}
+
+type Transaction @entity(immutable: false) {
+  id: ID!                           # Transaction hash
+  from: String!
+  to: String!
+  value: BigInt!
+  timestamp: BigInt!
+  blockNumber: BigInt!
+  scheduledOperations: [TimelockOperation!]! @derivedFrom(field: "scheduledTransaction")
+  executedOperations: [TimelockOperation!]! @derivedFrom(field: "executedTransaction")
+}
+
+type Contract @entity(immutable: false) {
+  id: ID!                           # Contract address
+  name: String!
+  timelockOperationsAsTarget: [TimelockOperation!]! @derivedFrom(field: "target")
+}

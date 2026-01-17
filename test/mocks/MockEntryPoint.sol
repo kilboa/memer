@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.22;
+
+// import {IEntryPoint} from "../../src/interfaces/IEntryPoint.sol";
+
+/**
+ * @title MockEntryPoint
+ * @dev Mock implementation of the EntryPoint contract for testing
+ */
+contract MockEntryPoint {
+    mapping(address => uint256) private balances;
+
+    /**
+     * @dev Deposits funds for a specific account
+     * @param account The account to deposit for
+     */
+    function depositTo(address account) external payable {
+        balances[account] += msg.value;
+    }
+
+    /**
+     * @dev Withdraws funds to a specific address
+     * @param withdrawAddress The address to withdraw to
+     * @param amount The amount to withdraw
+     */
+    function withdrawTo(address payable withdrawAddress, uint256 amount) external {
+        require(balances[msg.sender] >= amount, "Insufficient balance");
+        balances[msg.sender] -= amount;
+        (bool success,) = withdrawAddress.call{value: amount}("");
+        require(success, "Transfer failed");
+    }
+
+    /**
+     * @dev Gets the deposit info for a specific account
+     * @param account The account to get deposit info for
+     * @return deposit The deposit amount
+     * @return staked Whether the account is staked
+     * @return stake The stake amount
+     * @return unstakeDelaySec The unstake delay in seconds
+     * @return withdrawTime The withdraw time
+     */
+    function getDepositInfo(address account)
+        external
+        view
+        returns (uint256 deposit, bool staked, uint256 stake, uint32 unstakeDelaySec, uint256 withdrawTime)
+    {
+        return (balances[account], false, 0, 0, 0);
+    }
+
+    /**
+     * @dev Gets the balance of a specific account
+     * @param account The account to get the balance for
+     * @return The balance of the account
+     */
+    function balanceOf(address account) external view returns (uint256) {
+        return balances[account];
+    }
+
+    /**
+     * @dev Fallback function to receive ETH
+     */
+    receive() external payable {}
+}

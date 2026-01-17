@@ -1,0 +1,46 @@
+{"abi": [
+  {
+    "type": "constructor",
+    "inputs": [
+      {
+        "name": "bridgeAddress",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "timelockController",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "bridgeETHToL2",
+    "inputs": [
+      {
+        "name": "target",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "payable"
+  },
+  {
+    "type": "error",
+    "name": "MemerBridgeHelper__InvalidAddress",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "MemerBridgeHelper__OnlyTimelock",
+    "inputs": []
+  }
+]}

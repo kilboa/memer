@@ -1,0 +1,911 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.22;
+
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {UUPSUpgradeable} from "@ozupgradeable/contracts/proxy/utils/UUPSUpgradeable.sol";
+import {OwnableUpgradeable} from "@ozupgradeable/contracts/access/OwnableUpgradeable.sol";
+import {ReentrancyGuard} from "openzeppelin-contracts/contracts/utils/ReentrancyGuard.sol";
+import {IMemerCharityVault} from "./interfaces/IMemerCharityVault.sol";
+
+/**
+ * @title MemerFeatures
+ * @dev Upgradeable contract containing all non-core Memer token features
+ */
+contract MemerFeatures is UUPSUpgradeable, OwnableUpgradeable, ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
+    /* Error Codes */
+    error MemerFeatures__InvalidCharityVault();
+    error MemerFeatures__FeeExceedsLimit();
+    error MemerFeatures__CannotRecoverOwnTokens();
+    error MemerFeatures__InsufficientBalanceToRecover();
+    error MemerFeatures__TooManyRecipients();
+    error MemerFeatures__ArraysLengthMismatch();
+    error MemerFeatures__MaxTransferAmountMustBeGreaterThanZero();
+    error MemerFeatures__MaxWalletAmountMustBeGreaterThanZero();
+    error MemerFeatures__GrowthIntervalNotElapsed();
+    error MemerFeatures__ContractAddressCannotBeZero();
+    error MemerFeatures__InvalidMemerCoreAddress();
+    error MemerFeatures__InvalidOwnerAddress();
+    error MemerFeatures__TransferFailed();
+    error MemerFeatures__DailyTransferLimitExceeded(uint256 currentAmount, uint256 limit);
+    error MemerFeatures__TierExceedsMax();
+    error MemerFeatures__CooldownPeriodNotElapsed();
+    error MemerFeatures__InvalidAddress();
+    error MemerFeatures__ExceedsWalletDistributionLimit(
+        uint256 currentDistribution, uint256 requestedAmount, uint256 maxAllowed
+    );
+    error MemerFeatures__DistributionTransferFailed(address sender, address recipient, uint256 amount);
+    error MemerFeatures__WalletNotConfiguredForDistribution();
+    error MemerFeatures__WouldExceedTotalSupply();
+    error MemerFeatures__AllocationMustBePositive();
+    error MemerFeatures__DistributionAlreadyComplete();
+    error MemerFeatures__AmountMustMatchAllocation();
+    error MemerFeatures__TotalSupplyMustBeGreaterThanZero();
+    error MemerFeatures__BatchTooLarge();
+
+    /* Constants */
+    // Airdrop Constants
+    uint256 public constant MAX_BATCH_SIZE = 1000; // Adjust based on testing with Base gas limits
+
+    // Time Constants
+    uint256 public constant LAUNCH_PHASE_DURATION = 1; // 1 second - effectively disables controlled launch
+    // uint256 public constant BASE_TRANSFER_COOLDOWN = 1 minutes;
+
+    // Tier Constants
+    uint8 private constant TIER_RETAIL = 0;
+    uint8 private constant TIER_VERIFIED = 1;
+    uint8 private constant TIER_INSTITUTIONAL = 2;
+
+    // Trading Constants
+    uint8 private constant TRADING_ENABLED_FLAG = 2;
+
+    // Charity Constants
+    uint8 private constant CHARITY_ENABLED_FLAG = 1;
+
+    // Supply Variables
+    uint256 private s_totalConfiguredAllocation;
+    uint256 private s_totalDistributed;
+
+    // Mapping to track core distribution wallets
+    mapping(bytes32 => DistributionConfig) private s_distributionConfigs;
+
+    /* State Variables */
+    // Tier Management Variables
+    TierGovernance private s_tierGovernance;
+    mapping(address => WalletActivity) private s_walletActivities;
+    mapping(address => uint8) private s_userTiers;
+
+    // Transfer Limits
+    TransferLimits public s_transferLimits;
+
+    // Track overall distribution state
+    bool private s_initialDistributionComplete;
+
+    // Struct reference variables
+    CoreConfig private s_core;
+    TransferConfig private s_transfer;
+    TierSystem private s_tiers;
+    DistributionTracking private s_distribution;
+
+    /* Structs */
+    /* Internal Storage Structs */
+    struct CoreConfig {
+        // Contract references
+        IERC20 memerCore;
+        IMemerCharityVault charityVault;
+        // Trading and charity flags
+        uint8 flags;
+        // Charity reference variables
+        uint256 charityFeePercentage;
+        // Token distribution tracking
+        bool initialDistributionComplete;
+        bool isOneTimeOnly;
+    }
+
+    // Immutable configuration for distribution wallets
+    struct DistributionConfig {
+        address wallet;
+        uint256 allocation;
+        bool configured;
+        bool distributed;
+        bool isOneTimeOnly; // Add this new field
+    }
+
+    struct TransferConfig {
+        // Whitelists
+        mapping(address => bool) largeTraderWhitelist;
+        mapping(address => bool) whitelist;
+        // Transfer variables
+        mapping(address => uint256) lastTransferTime;
+    }
+
+    struct TierSystem {
+        // TierGovernance governance;
+        mapping(address => WalletActivity) walletActivities;
+        mapping(address => uint8) userTiers;
+    }
+
+    struct DistributionTracking {
+        mapping(address => uint256) distributedAmounts;
+        uint256 totalDistributed;
+    }
+
+    // Transfer Limits
+    struct TransferLimits {
+        uint256 maxTransferAmount;
+        uint256 maxWalletAmount;
+        uint256 maxTransferAmountInitial;
+        uint256 maxTransferAmountFinal;
+        uint256 transferAmountGrowthInterval;
+        uint256 lastTransferAmountGrowthTime;
+    }
+
+    struct TransferTier {
+        uint256 maxTransferAmount; // Maximum single transfer
+        uint256 maxDailyAmount; // Maximum total transfer per day
+        uint256 maxWalletBalance; // Maximum wallet balance
+        uint256 cooldownPeriod; // Transfer cooldown duration
+        bool isWhitelisted; // Bypass most restrictions
+            // uint256 requiredStake; // Optional token staking requirement
+    }
+
+    // First, let's define our enhanced tracking structure
+    struct WalletActivity {
+        // Burst tracking (short-term position changes)
+        int256 netBurstPosition; // Track short-term net position changes
+        uint256 burstStartTime; // When current burst tracking started
+        // Daily tracking
+        int256 netDailyPosition; // Track daily net position changes
+        uint256 dailyStartTime; // When current day's tracking started
+        // Current tier info
+        uint8 currentTier; // User's current tier
+        uint256 lastTierEvalTime; // Last time tier was evaluated
+    }
+
+    struct TierGovernance {
+        mapping(uint8 => TransferTier) tiers;
+        uint8 defaultTier;
+        uint8 maxTiers;
+        address governanceCouncil;
+    }
+
+    // Storage gap for upgrade safety
+    uint256[50] private __gap; // storage gap for upgradeable contracts
+
+    /* Events */
+    event CharityEnabled(bool enabled);
+    event CharityVaultSet(address indexed vault);
+    event CharityFeeUpdated(uint256 newFee);
+
+    event TradingEnabled();
+    event TradingDisabled();
+
+    event WhitelistUpdated(address indexed account, bool isWhitelisted);
+    event LargeTraderWhitelistUpdated(address indexed trader, bool isWhitelisted);
+
+    event MaxWalletAmountSet(uint256 amount);
+    event MaxTransferAmountSet(uint256 amount);
+    event MaxTransferAmountProgressed(uint256 newMaxTransferAmount);
+
+    event TokensRecovered(address indexed token, uint256 amount);
+    event EthWithdrawn(uint256 amount);
+
+    event Airdropped(address[] recipients, uint256[] amounts);
+    event BulkAirdropped(uint256 indexed batchId, address[] recipients, uint256[] amounts);
+
+    event WalletTierChanged(address indexed wallet, uint8 previousTier, uint8 newTier, string reason);
+    event TierParametersUpdated(uint8 tier, uint256 maxTransfer, uint256 maxDaily, uint256 maxBalance);
+
+    event DistributionWalletConfigured(bytes32 indexed walletKey, address indexed wallet, uint256 allocation);
+    event InitialTokenDistribution(address indexed distributionWallet, uint256 amount, uint256 totalDistributed);
+
+    event DefaultTiersInitialized();
+
+    // Event to help track position changes
+    event PositionChange(address indexed wallet, int256 burstPosition, int256 dailyPosition, uint256 timestamp);
+
+    /* Functions */
+    // Constructor
+    /// @custom:oz-upgrades-unsafe-allow constructor
+    constructor() {
+        _disableInitializers();
+        if (address(this) == address(0)) {
+            revert MemerFeatures__ContractAddressCannotBeZero();
+        }
+    }
+
+    /**
+     * @dev Initializes the contract
+     * @param _memerCore Address of the MemerCore contract
+     * @param initialOwner Initial owner of the contract
+     */
+    function initialize(address _memerCore, address initialOwner) public initializer {
+        // Existing initialization
+        __Ownable_init(initialOwner);
+        __UUPSUpgradeable_init();
+
+        if (_memerCore == address(0)) revert MemerFeatures__InvalidMemerCoreAddress();
+        if (initialOwner == address(0)) revert MemerFeatures__InvalidOwnerAddress();
+
+        // Initialize core config
+        s_core.memerCore = IERC20(_memerCore);
+
+        // Initialize tier system properly using the correct struct path
+        s_tierGovernance.maxTiers = 3;
+        s_tierGovernance.defaultTier = 0;
+        s_tierGovernance.governanceCouncil = initialOwner;
+
+        // Initialize transfer limits
+        _initializeTransferLimits();
+
+        // Configure the default tiers for the tier system. This initializes s_tiers.
+        _configureDefaultTiers();
+        emit DefaultTiersInitialized();
+
+        // Initialize distribution tracking
+        s_distribution.totalDistributed = 0;
+        // Note: Mappings like distributedAmounts will be zero by default
+
+        // Initialize tier system
+        // (Mappings are automatically zero-initialized, so no explicit initialization needed)
+
+        // Initialize distribution state
+        s_initialDistributionComplete = false;
+    }
+
+    /* Internal Helper Functions */
+    function _initializeTransferLimits() private {
+        uint256 totalSupply = s_core.memerCore.totalSupply();
+        if (totalSupply <= 0) {
+            revert MemerFeatures__TotalSupplyMustBeGreaterThanZero();
+        }
+
+        s_transferLimits = TransferLimits({
+            maxTransferAmount: 100_000 * 1e18, // This is the current active limit (updatedby progression)
+            maxWalletAmount: totalSupply / 100, // global wallet holding limit (1% of total supply)
+            maxTransferAmountInitial: 100_000 * 1e18, // Starting point for progression
+            maxTransferAmountFinal: totalSupply / 100, // Final limit after progression
+            transferAmountGrowthInterval: 1 hours,
+            lastTransferAmountGrowthTime: block.timestamp
+        });
+    }
+
+    // Add this method to MemerFeatures.sol
+    function overrideTransferLimitsForTesting(TransferLimits memory newLimits) external onlyOwner {
+        // This method allows dynamic modification of transfer limits
+        // IMPORTANT: ONLY to be used in testing environments
+        s_transferLimits = newLimits;
+    }
+
+    function _configureDefaultTiers() private {
+        // Configure retail tier
+        // NOTE: maxBalance represents the upgrade threshold, not the actual max wallet balance
+        // A wallet with >= 1,000,000 MEMER gets upgraded to Verified tier
+        // So Retail tier effective max is < 1,000,000 MEMER (999,999 MEMER max)
+        _configureTier(
+            TIER_RETAIL,
+            100_000 * 1e18, // maxTransfer
+            500_000 * 1e18, // maxDaily
+            1_000_000 * 1e18, // maxBalance (upgrade threshold)
+            1 hours // cooldown
+                // 0 // stake
+        );
+
+        // Configure verified tier
+        // NOTE: A wallet with >= 5,000,000 MEMER gets upgraded to Institutional tier
+        // So Verified tier effective max is < 5,000,000 MEMER (4,999,999 MEMER max)
+        _configureTier(
+            TIER_VERIFIED,
+            500_000 * 1e18, // maxTransfer
+            2_500_000 * 1e18, // maxDaily
+            5_000_000 * 1e18, // maxBalance (upgrade threshold)
+            30 minutes // cooldown
+                // 10000 * 1e18 // stake
+        );
+
+        // Configure institutional tier
+        // NOTE: This is the highest tier, so maxBalance is the actual global wallet limit
+        _configureTier(
+            TIER_INSTITUTIONAL,
+            2_500_000 * 1e18, // maxTransfer
+            10_000_000 * 1e18, // maxDaily
+            s_transferLimits.maxWalletAmount, // maxBalance (actual limit: 10,000,000 MEMER)
+            0 // cooldown
+                // 100000 * 1e18 // stake
+        );
+    }
+
+    function _configureTier(uint8 tier, uint256 maxTransfer, uint256 maxDaily, uint256 maxBalance, uint256 cooldown)
+        // uint256 stake
+        private
+    {
+        s_tierGovernance.tiers[tier] = TransferTier({
+            maxTransferAmount: maxTransfer,
+            maxDailyAmount: maxDaily,
+            maxWalletBalance: maxBalance,
+            cooldownPeriod: cooldown,
+            isWhitelisted: false
+        });
+        // requiredStake: stake
+
+        emit TierParametersUpdated(tier, maxTransfer, maxDaily, maxBalance);
+    }
+
+    // Public configuration function that uses the private _configureTier
+    function configureTier(uint8 tier, uint256 maxTransfer, uint256 maxDaily, uint256 maxBalance, uint256 cooldown)
+        // uint256 stake
+        external
+        onlyOwner
+    {
+        if (tier >= s_tierGovernance.maxTiers) {
+            revert MemerFeatures__TierExceedsMax();
+        }
+        _configureTier(tier, maxTransfer, maxDaily, maxBalance, cooldown);
+    }
+
+    // Automated tier evaluation - permanent tiers (only upgrades, no downgrades)
+    function evaluateWalletTier(address wallet) public {
+        // Get wallet's current balance
+        uint256 balance = s_core.memerCore.balanceOf(wallet);
+
+        // Get current tier
+        uint8 currentTier = s_userTiers[wallet];
+
+        // Start with current tier (not default tier)
+        uint8 newTier = currentTier;
+
+        // For permanent tier system: only upgrade if balance meets the next tier's threshold
+        // Check each tier starting from the one above current tier
+        for (uint8 tier = currentTier + 1; tier < s_tierGovernance.maxTiers; tier++) {
+            TransferTier memory tierDetails = s_tierGovernance.tiers[tier - 1];
+
+            // Check if balance exceeds the previous tier's threshold to qualify for this tier
+            if (balance >= tierDetails.maxWalletBalance) {
+                newTier = tier;
+                // Continue checking higher tiers in case they qualify for multiple upgrades
+            } else {
+                // If they don't qualify for this tier, they won't qualify for higher ones
+                break;
+            }
+        }
+
+        // Update only if tier upgraded (never downgrade)
+        if (newTier > currentTier) {
+            emit WalletTierChanged(wallet, currentTier, newTier, "Automated tier evaluation");
+            s_userTiers[wallet] = newTier;
+        }
+
+        // Reset daily tracking if needed
+        WalletActivity storage activity = s_walletActivities[wallet];
+        uint256 currentDay = block.timestamp / 1 days;
+        uint256 lastDay = activity.dailyStartTime / 1 days;
+
+        if (currentDay > lastDay) {
+            // Reset daily tracking for new day
+            activity.netDailyPosition = 0;
+            activity.dailyStartTime = block.timestamp;
+        }
+    }
+
+    // Whitelist Critical Addresses
+    function whitelistAddresses(address[] calldata addresses, bool isWhitelisted) external onlyOwner {
+        for (uint256 i = 0; i < addresses.length; i++) {
+            // Only manage whitelist status - don't modify tier assignments
+            s_transfer.whitelist[addresses[i]] = isWhitelisted;
+        }
+    }
+
+    function updateSingleWhitelist(address account, bool isWhitelisted) external onlyOwner {
+        // Only manage whitelist status - don't modify tier assignments
+        s_transfer.whitelist[account] = isWhitelisted;
+        emit WhitelistUpdated(account, isWhitelisted);
+    }
+
+    // Charity Management Functions
+    function toggleCharity(bool enabled) external onlyOwner {
+        if (enabled) {
+            s_core.flags |= CHARITY_ENABLED_FLAG;
+        } else {
+            s_core.flags &= ~CHARITY_ENABLED_FLAG;
+        }
+        emit CharityEnabled(enabled);
+    }
+
+    function setCharityVault(address _charityVault) external onlyOwner {
+        if (_charityVault == address(0)) revert MemerFeatures__InvalidCharityVault();
+        s_core.charityVault = IMemerCharityVault(_charityVault);
+        emit CharityVaultSet(_charityVault);
+    }
+
+    function setCharityFee(uint256 _newFee) external onlyOwner {
+        if (_newFee > 1000) revert MemerFeatures__FeeExceedsLimit(); // Max 10%
+        s_core.charityFeePercentage = _newFee;
+        emit CharityFeeUpdated(_newFee);
+    }
+
+    // Trading Management Functions
+    function enableTrading() external onlyOwner {
+        s_core.flags |= TRADING_ENABLED_FLAG;
+        emit TradingEnabled();
+    }
+
+    function disableTrading() external onlyOwner {
+        s_core.flags &= ~TRADING_ENABLED_FLAG; // Clear the trading bit
+        emit TradingDisabled();
+    }
+
+    // Whitelist Management Functions
+    function updateWhitelist(address account, bool isWhitelisted) external onlyOwner {
+        s_transfer.whitelist[account] = isWhitelisted;
+        emit WhitelistUpdated(account, isWhitelisted);
+    }
+
+    function updateLargeTraderWhitelist(address trader, bool isWhitelisted) external onlyOwner {
+        s_transfer.largeTraderWhitelist[trader] = isWhitelisted;
+        emit LargeTraderWhitelistUpdated(trader, isWhitelisted);
+    }
+
+    // Recovery Functions
+    function recoverERC20(address tokenAddress, uint256 tokenAmount) external onlyOwner nonReentrant {
+        if (tokenAddress == address(s_core.memerCore)) {
+            revert MemerFeatures__CannotRecoverOwnTokens();
+        }
+        if (IERC20(tokenAddress).balanceOf(address(this)) < tokenAmount) {
+            revert MemerFeatures__InsufficientBalanceToRecover();
+        }
+        IERC20(tokenAddress).safeTransfer(owner(), tokenAmount);
+        emit TokensRecovered(tokenAddress, tokenAmount);
+    }
+
+    function withdrawETH() external onlyOwner nonReentrant {
+        uint256 balance = address(this).balance;
+        payable(owner()).transfer(balance);
+        emit EthWithdrawn(balance);
+    }
+
+    // One-time configuration of distribution wallets
+    function configureDistributionWallet(bytes32 walletKey, address wallet, uint256 allocation, bool isOneTimeOnly)
+        external
+        onlyOwner
+    {
+        if (wallet == address(0)) revert MemerFeatures__InvalidAddress();
+        if (allocation == 0) revert MemerFeatures__AllocationMustBePositive();
+
+        // Use existing storage mapping directly
+        s_distributionConfigs[walletKey] = DistributionConfig({
+            wallet: wallet,
+            allocation: allocation,
+            configured: true,
+            distributed: false,
+            isOneTimeOnly: isOneTimeOnly
+        });
+
+        s_totalConfiguredAllocation += allocation;
+
+        emit DistributionWalletConfigured(walletKey, wallet, allocation);
+    }
+
+    // Optional: Add a function to reset or adjust total configured allocation
+    // This could be useful in edge cases or for contract management
+    function resetTotalConfiguredAllocation() external onlyOwner {
+        s_totalConfiguredAllocation = 0;
+    }
+
+    function initialDistributeTokens(bytes32 walletKey, uint256 amount) external onlyOwner nonReentrant {
+        // Retrieve the distribution configuration
+        DistributionConfig storage config = s_distributionConfigs[walletKey];
+
+        // Enhanced validation
+        if (!config.configured) {
+            revert MemerFeatures__WalletNotConfiguredForDistribution();
+        }
+
+        // Check distribution eligibility
+        if (config.distributed && config.isOneTimeOnly) {
+            revert MemerFeatures__DistributionAlreadyComplete();
+        }
+
+        // Verify amount matches allocated amount
+        if (amount != config.allocation) {
+            revert MemerFeatures__AmountMustMatchAllocation();
+        }
+
+        // Get total supply and check distribution limits
+        uint256 totalSupply = getTotalSupply();
+        if (s_totalDistributed + amount > totalSupply) {
+            revert MemerFeatures__WouldExceedTotalSupply();
+        }
+
+        // Update tracking before external call
+        s_totalDistributed += amount;
+        config.distributed = true;
+
+        // Attempt token transfer after state updates
+        bool success = s_core.memerCore.transferFrom(msg.sender, config.wallet, amount);
+        if (!success) {
+            // Revert state changes if the transfer fails
+            s_totalDistributed -= amount;
+            config.distributed = false;
+            revert MemerFeatures__DistributionTransferFailed(msg.sender, config.wallet, amount);
+        }
+
+        emit InitialTokenDistribution(config.wallet, amount, s_totalDistributed);
+    }
+
+    // Getter for total distributed
+    function getTotalDistributed() external view returns (uint256) {
+        return s_totalDistributed;
+    }
+
+    // Getter to check if initial distribution is complete
+    function isInitialDistributionComplete() external view returns (bool) {
+        return s_initialDistributionComplete;
+    }
+
+    function airdrop(address[] memory recipients, uint256[] memory amounts) external onlyOwner nonReentrant {
+        if (recipients.length != amounts.length) {
+            revert MemerFeatures__ArraysLengthMismatch();
+        }
+        if (recipients.length > 100) {
+            revert MemerFeatures__TooManyRecipients();
+        }
+
+        for (uint256 i = 0; i < recipients.length; i++) {
+            bool success = s_core.memerCore.transferFrom(msg.sender, recipients[i], amounts[i]);
+            if (!success) revert MemerFeatures__TransferFailed();
+        }
+        emit Airdropped(recipients, amounts);
+    }
+
+    function airdropBulk(uint256 batchId, address[] calldata recipients, uint256[] calldata amounts)
+        external
+        onlyOwner
+        nonReentrant
+    {
+        if (recipients.length != amounts.length) {
+            revert MemerFeatures__ArraysLengthMismatch();
+        }
+        if (recipients.length > MAX_BATCH_SIZE) {
+            revert MemerFeatures__BatchTooLarge();
+        }
+
+        for (uint256 i = 0; i < recipients.length; i++) {
+            bool success = s_core.memerCore.transferFrom(msg.sender, recipients[i], amounts[i]);
+            if (!success) revert MemerFeatures__TransferFailed();
+        }
+        emit BulkAirdropped(batchId, recipients, amounts);
+    }
+
+    // Transfer Limit Management Functions
+    function setMaxTransferAmount(uint256 amount) external onlyOwner {
+        if (amount == 0) {
+            revert MemerFeatures__MaxTransferAmountMustBeGreaterThanZero();
+        }
+        s_transferLimits.maxTransferAmount = amount;
+        emit MaxTransferAmountSet(amount);
+    }
+
+    function setMaxWalletAmount(uint256 amount) external onlyOwner {
+        if (amount == 0) {
+            revert MemerFeatures__MaxWalletAmountMustBeGreaterThanZero();
+        }
+        s_transferLimits.maxWalletAmount = amount;
+        emit MaxWalletAmountSet(amount);
+    }
+
+    /**
+     * @notice Gets the current maximum transfer amount based on elapsed time since launch
+     * @dev Automatically calculates the current limit without requiring manual updates
+     * @return The current maximum transfer amount that grows from 100K to 10M over 7 days
+     */
+    function getCurrentMaxTransferAmount() public view returns (uint256) {
+        // If launch phase is complete, return final amount
+        if (block.timestamp >= s_transferLimits.lastTransferAmountGrowthTime + LAUNCH_PHASE_DURATION) {
+            return s_transferLimits.maxTransferAmountFinal; // 10M MEMER
+        }
+
+        // Calculate smooth progression based on elapsed time
+        uint256 elapsedTime = block.timestamp - s_transferLimits.lastTransferAmountGrowthTime;
+        uint256 amountToIncrease = s_transferLimits.maxTransferAmountFinal - s_transferLimits.maxTransferAmountInitial;
+        uint256 progressAmount = (amountToIncrease * elapsedTime) / LAUNCH_PHASE_DURATION;
+
+        return s_transferLimits.maxTransferAmountInitial + progressAmount; // 100K + smooth progression
+    }
+
+    /**
+     * @notice Legacy function for manual progression - now just returns current automatic amount
+     * @dev Kept for backward compatibility but no longer updates storage
+     */
+    function progressMaxTransferAmount() external view returns (uint256) {
+        return getCurrentMaxTransferAmount();
+    }
+
+    // View Functions
+    function isCharityEnabled() public view returns (bool) {
+        return (s_core.flags & CHARITY_ENABLED_FLAG) != 0;
+    }
+
+    function isTradingEnabled() public view returns (bool) {
+        return (s_core.flags & TRADING_ENABLED_FLAG) != 0;
+    }
+
+    function isCharitySystemActive() public view returns (bool) {
+        return
+            isCharityEnabled() && address(s_core.charityVault) != address(0) && !s_core.charityVault.isCharityPaused();
+    }
+
+    function calculateCharityFee(uint256 amount) public view returns (uint256) {
+        if (!isCharitySystemActive()) {
+            return 0;
+        }
+        uint256 fee = (amount * s_core.charityFeePercentage) / 10000;
+        return fee;
+    }
+
+    // Add this new overload for explicit buy/sell checking
+    function validateAndUpdateTransferLimits(address wallet, int256 positionChange) external {
+        _checkAndUpdateTransferLimits(wallet, positionChange);
+    }
+
+    // Main function to check and update transfer limits
+    function _checkAndUpdateTransferLimits(address wallet, int256 positionChange) internal {
+        // Safety measure: Check if wallet is whitelisted and bypass restrictions if so
+        if (s_transfer.whitelist[wallet]) {
+            return;
+        }
+
+        WalletActivity storage activity = s_walletActivities[wallet];
+        uint8 tier = s_userTiers[wallet];
+        TransferTier memory tierDetails = s_tierGovernance.tiers[tier];
+
+        // Convert amount to signed integer for position tracking
+        // int256 positionChange = isDecrease ? -int256(amount) : int256(amount);
+
+        // Check and update burst limits
+        _checkBurstLimits(activity, positionChange, tierDetails);
+
+        // Check and update daily limits
+        _checkDailyLimits(activity, positionChange, tierDetails);
+
+        // Update last transfer time
+        activity.lastTierEvalTime = block.timestamp;
+    }
+
+    // Handle burst (short-term) position tracking
+    function _checkBurstLimits(WalletActivity storage activity, int256 positionChange, TransferTier memory tierDetails)
+        internal
+    {
+        // First transaction ever
+        if (activity.burstStartTime == 0) {
+            activity.burstStartTime = block.timestamp;
+            activity.netBurstPosition = positionChange;
+            return;
+        }
+
+        // Check cooldown period
+        if (tierDetails.cooldownPeriod > 0) {
+            uint256 timeSinceLastTransfer = block.timestamp - activity.burstStartTime;
+            if (timeSinceLastTransfer < tierDetails.cooldownPeriod) {
+                revert MemerFeatures__CooldownPeriodNotElapsed();
+            }
+        }
+
+        // Calculate new position safely
+        int256 newBurstPosition;
+        bool willOverflow = (positionChange > 0 && activity.netBurstPosition > type(int256).max - positionChange)
+            || (positionChange < 0 && activity.netBurstPosition < type(int256).min - positionChange);
+
+        if (!willOverflow) {
+            newBurstPosition = activity.netBurstPosition + positionChange;
+        } else {
+            revert("Arithmetic overflow in burst position calculation");
+        }
+
+        // Check against limits
+        if (abs(newBurstPosition) > int256(tierDetails.maxTransferAmount)) {
+            // Reset tracking with new position
+            activity.netBurstPosition = positionChange;
+            activity.burstStartTime = block.timestamp;
+        } else {
+            // Under the limit - accumulate
+            activity.netBurstPosition = newBurstPosition;
+            activity.burstStartTime = block.timestamp;
+        }
+    }
+
+    function _checkDailyLimits(WalletActivity storage activity, int256 positionChange, TransferTier memory tierDetails)
+        internal
+    {
+        // For first transaction ever
+        if (activity.dailyStartTime == 0) {
+            activity.dailyStartTime = block.timestamp;
+            activity.netDailyPosition = positionChange;
+            return;
+        }
+
+        // Check if we're in a new day
+        uint256 currentDay = block.timestamp / 1 days;
+        uint256 lastDay = activity.dailyStartTime / 1 days;
+
+        // Reset daily tracking at start of new day
+        if (currentDay > lastDay) {
+            activity.netDailyPosition = 0;
+            activity.dailyStartTime = block.timestamp;
+        }
+
+        // Calculate new net daily position
+        int256 newDailyPosition = activity.netDailyPosition + positionChange;
+
+        // Check if this would exceed daily limit
+        if (abs(newDailyPosition) > int256(tierDetails.maxDailyAmount)) {
+            revert MemerFeatures__DailyTransferLimitExceeded(uint256(abs(newDailyPosition)), tierDetails.maxDailyAmount);
+        }
+
+        // Update daily position
+        activity.netDailyPosition = newDailyPosition;
+    }
+
+    // Helper function to get absolute value of int256
+    function abs(int256 x) internal pure returns (int256) {
+        return x >= 0 ? x : -x;
+    }
+
+    // Add a view function to check potential daily transfer limit
+    function wouldExceedDailyLimit(address wallet, uint256 amount) external view returns (bool) {
+        WalletActivity storage activity = s_walletActivities[wallet];
+        uint8 tier = s_userTiers[wallet];
+        TransferTier memory tierDetails = s_tierGovernance.tiers[tier];
+
+        // Check if we're in a new day by comparing current day to last tracked day
+        uint256 currentDay = block.timestamp / 1 days;
+        uint256 lastDay = activity.dailyStartTime / 1 days;
+
+        // If in a new day, reset tracking
+        uint256 currentDailyAmount = currentDay > lastDay ? 0 : uint256(activity.netDailyPosition);
+
+        return currentDailyAmount + amount > tierDetails.maxDailyAmount;
+    }
+
+    /* Accessor Functions */
+    // Core accessors
+    function s_memerCore() public view returns (IERC20) {
+        return s_core.memerCore;
+    }
+
+    function s_charityVault() public view returns (IMemerCharityVault) {
+        return s_core.charityVault;
+    }
+
+    // Transfer accessors
+    function largeTraderWhitelist(address trader) public view returns (bool) {
+        return s_transfer.largeTraderWhitelist[trader];
+    }
+
+    function whitelist(address account) public view returns (bool) {
+        return s_transfer.whitelist[account];
+    }
+
+    function lastTransferTime(address account) public view returns (uint256) {
+        return s_transfer.lastTransferTime[account];
+    }
+
+    function transferLimits() public view returns (TransferLimits memory) {
+        return s_transferLimits;
+    }
+
+    // Distribution accessors
+    function distributedAmounts(address account) public view returns (uint256) {
+        return s_distribution.distributedAmounts[account];
+    }
+
+    function totalDistributed() public view returns (uint256) {
+        return s_distribution.totalDistributed;
+    }
+
+    /* Internal Storage Access */
+    function _getCore() internal view returns (CoreConfig storage) {
+        return s_core;
+    }
+
+    function _getTransfer() internal view returns (TransferConfig storage) {
+        return s_transfer;
+    }
+
+    function _getTiers() internal view returns (TierSystem storage) {
+        return s_tiers;
+    }
+
+    function _getDistribution() internal view returns (DistributionTracking storage) {
+        return s_distribution;
+    }
+
+    /* Getter Functions */
+    function getTotalSupply() public view returns (uint256) {
+        return s_core.memerCore.totalSupply();
+    }
+
+    function getTotalConfiguredAllocation() external view returns (uint256) {
+        return s_totalConfiguredAllocation;
+    }
+
+    /**
+     * @notice Retrieves the distribution configuration for a given wallet key
+     * @dev This function returns the full DistributionConfig struct from storage
+     * @param walletKey The unique identifier for the distribution configuration
+     * @return DistributionConfig struct containing the wallet's distribution settings
+     */
+    function getDistributionConfig(bytes32 walletKey) external view returns (DistributionConfig memory) {
+        // Retrieve and return the configuration directly from our storage mapping
+        return s_distributionConfigs[walletKey];
+    }
+
+    function getMemerCoreAddress() external view returns (address) {
+        return address(s_core.memerCore);
+    }
+
+    function getUserTier(address wallet) external view returns (uint8) {
+        return s_userTiers[wallet];
+    }
+
+    function getMaxTiers() external view returns (uint8) {
+        return s_tierGovernance.maxTiers;
+    }
+
+    function getTierDetails(uint8 tier) external view returns (TransferTier memory) {
+        require(tier < s_tierGovernance.maxTiers, "Invalid tier");
+        TransferTier memory tierDetails = s_tierGovernance.tiers[tier];
+        require(tierDetails.maxTransferAmount > 0, "Tier not configured");
+        return tierDetails;
+    }
+
+    function getTransferLimits() external view returns (TransferLimits memory) {
+        // Return updated limits with current automatic transfer amount
+        TransferLimits memory currentLimits = s_transferLimits;
+        currentLimits.maxTransferAmount = getCurrentMaxTransferAmount();
+        return currentLimits;
+    }
+
+    function getDailyTransferAmount(address user) external view returns (uint256) {
+        return uint256(s_walletActivities[user].netDailyPosition);
+    }
+
+    function getWalletActivity(address user)
+        external
+        view
+        returns (
+            int256 netBurstPosition,
+            uint256 burstStartTime,
+            int256 netDailyPosition,
+            uint256 dailyStartTime,
+            uint8 currentTier,
+            uint256 lastTierEvalTime
+        )
+    {
+        WalletActivity storage activity = s_walletActivities[user];
+        return (
+            activity.netBurstPosition,
+            activity.burstStartTime,
+            activity.netDailyPosition,
+            activity.dailyStartTime,
+            activity.currentTier,
+            activity.lastTierEvalTime
+        );
+    }
+
+    // View function to check remaining tokens for distribution
+    function getRemainingDistribution() public view returns (uint256) {
+        uint256 totalSupply = s_core.memerCore.totalSupply();
+        return totalSupply - s_distribution.totalDistributed;
+    }
+
+    // View function to check specific wallet's received distribution
+    function getWalletDistribution(address wallet) public view returns (uint256) {
+        return s_distribution.distributedAmounts[wallet];
+    }
+
+    /* Upgrade Control */
+    function _authorizeUpgrade(address newImplementation) internal override onlyOwner {}
+    receive() external payable {}
+}

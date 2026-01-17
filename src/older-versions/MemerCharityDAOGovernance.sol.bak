@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.22;
+
+import {GovernorUpgradeable} from "@ozupgradeable/contracts/governance/GovernorUpgradeable.sol";
+import {GovernorSettingsUpgradeable} from
+    "@ozupgradeable/contracts/governance/extensions/GovernorSettingsUpgradeable.sol";
+import {GovernorCountingSimpleUpgradeable} from
+    "@ozupgradeable/contracts/governance/extensions/GovernorCountingSimpleUpgradeable.sol";
+import {GovernorVotesUpgradeable} from "@ozupgradeable/contracts/governance/extensions/GovernorVotesUpgradeable.sol";
+import {GovernorVotesQuorumFractionUpgradeable} from
+    "@ozupgradeable/contracts/governance/extensions/GovernorVotesQuorumFractionUpgradeable.sol";
+import {ERC20VotesUpgradeable} from "@ozupgradeable/contracts/token/ERC20/extensions/ERC20VotesUpgradeable.sol";
+import {UUPSUpgradeable} from "@ozupgradeable/contracts/proxy/utils/UUPSUpgradeable.sol";
+import {Initializable} from "@ozupgradeable/contracts/proxy/utils/Initializable.sol";
+import {AccessControlUpgradeable} from "@ozupgradeable/contracts/access/AccessControlUpgradeable.sol";
+
+import {IMemerCharityDAO} from "./../interfaces/IMemerCharityDAO.sol";
+import {IMemerCharityDAOCore} from "./../interfaces/IMemerCharityDAOCore.sol";
+
+/**
+ * @title MemerCharityDAOGovernance
+ * @notice Governance System for Charitable Donations (Upgradeable Version)
+ * @dev Handles all governance, voting, and proposal management for the charity DAO
+ */
+contract MemerCharityDAOGovernance is
+    Initializable,
+    GovernorUpgradeable,
+    GovernorSettingsUpgradeable,
+    GovernorCountingSimpleUpgradeable,
+    GovernorVotesUpgradeable,
+    GovernorVotesQuorumFractionUpgradeable,
+    AccessControlUpgradeable,
+    UUPSUpgradeable
+{
+    /* === Error Codes === */
+    error MemerCharityDAOGovernance__InvalidCoreContract();
+    error MemerCharityDAOGovernance__OnlyCore();
+    error MemerCharityDAOGovernance__ProposalExecutionFailed();
+    error MemerCharityDAOGovernance__InvalidProposalData();
+
+    /* === Role Constants === */
+    bytes32 public constant GOVERNANCE_ADMIN_ROLE = keccak256("GOVERNANCE_ADMIN_ROLE");
+    bytes32 public constant EMERGENCY_ROLE = keccak256("EMERGENCY_ROLE");
+
+    /* === State Variables === */
+    // Core contract reference for execution
+    IMemerCharityDAOCore public coreContract;
+
+    // Proposal tracking
+    mapping(uint256 => IMemerCharityDAO.CharityProposal) private s_proposals;
+    mapping(uint256 => IMemerCharityDAO.ProposalParticipation) private s_proposalParticipation;
+
+    /* === Events === */
+    event CoreContractUpdated(address indexed oldCore, address indexed newCore);
+    event ProposalExecutedOnCore(uint256 indexed proposalId, bool success);
+
+    /* === Modifiers === */
+    modifier onlyCore() {
+        if (msg.sender != address(coreContract)) {
+            revert MemerCharityDAOGovernance__OnlyCore();
+        }
+        _;
+    }
+
+    /* === Initializer === */
+    /**
+     * @dev Initializes the governance contract
+     * @param tokenAddress Address of the ERC20Votes token
+     * @param minimumTokensToVote Minimum tokens required to vote
+     * @param initialOwner Address of the initial owner
+     * @param coreContractAddress Address of the core contract
+     */
+    function initialize(
+        ERC20VotesUpgradeable tokenAddress,
+        uint256 minimumTokensToVote,
+        address initialOwner,
+        address coreContractAddress
+    ) public initializer {
+        // Initialize parent contracts
+        __Governor_init("MemerCharityDAOGovernance");
+        __GovernorSettings_init(1, 45818, minimumTokensToVote);
+        __GovernorVotes_init(tokenAddress);
+        __GovernorVotesQuorumFraction_init(4);
+        __AccessControl_init();
+        __UUPSUpgradeable_init();
+
+        // Validate inputs
+        if (coreContractAddress == address(0)) revert MemerCharityDAOGovernance__InvalidCoreContract();
+
+        // Set core contract
+        coreContract = IMemerCharityDAOCore(coreContractAddress);
+
+        // Setup roles
+        _grantRole(DEFAULT_ADMIN_ROLE, initialOwner);
+        _grantRole(GOVERNANCE_ADMIN_ROLE, initialOwner);
+        _grantRole(EMERGENCY_ROLE, initialOwner);
+    }
+
+    /* === Proposal Management === */
+    /**
+     * @notice Creates a charity proposal
+     * @param charityAddress Address of the charity
+     * @param donationAmount Amount to donate
+     * @param charityName Name of the charity
+     * @param description Brief description of the proposal
+     * @param ipfsHash IPFS hash for detailed content
+     * @return Proposal ID
+     */
+    function proposeCharity(
+        address charityAddress,
+        uint256 donationAmount,
+        string calldata charityName,
+        string calldata description,
+        bytes32 ipfsHash
+    ) external returns (uint256) {
+        // Delegate validation to core contract
+        require(coreContract.isCharityApproved(charityAddress), "Charity not approved");
+        require(!coreContract.isIpfsHashUsed(ipfsHash), "IPFS hash already used");
+
+        // Create proposal calldata for core contract
+        bytes memory callData =
+            abi.encodeWithSignature("executeCharityDonation(address,uint256)", charityAddress, donationAmount);
+
+        address[] memory targets = new address[](1);
+        uint256[] memory values = new uint256[](1);
+        bytes[] memory calldatas = new bytes[](1);
+
+        targets[0] = address(coreContract);
+        values[0] = 0;
+        calldatas[0] = callData;
+
+        uint256 proposalId = propose(targets, values, calldatas, description);
+
+        // Store proposal details
+        s_proposals[proposalId] = IMemerCharityDAO.CharityProposal({
+            charityAddress: charityAddress,
+            donationAmount: donationAmount,
+            charityName: charityName,
+            description: description,
+            ipfsHash: ipfsHash,
+            executed: false,
+            creationTime: block.timestamp,
+            status: IMemerCharityDAO.ProposalStatus.Pending
+        });
+
+        // Initialize participation tracking
+        s_proposalParticipation[proposalId] = IMemerCharityDAO.ProposalParticipation({
+            totalVotes: 0,
+            votersCount: 0,
+            forVotes: 0,
+            againstVotes: 0,
+            abstainVotes: 0
+        });
+
+        // Mark IPFS hash as used in core contract
+        coreContract.markIpfsHashAsUsed(ipfsHash);
+
+        emit CharityProposalCreated(proposalId, charityAddress, donationAmount, charityName, ipfsHash);
+
+        return proposalId;
+    }
+
+    /* === Voting Power Integration === */
+    /**
+     * @notice Gets voting power from core contract
+     * @param account Address to get voting power for
+     * @return Voting power at the specified timepoint
+     */
+    function getVotes(address account, uint256 /* timepoint */ ) public view virtual override returns (uint256) {
+        // Delegate to core contract for voting power calculation
+        return coreContract.getVotingPower(account);
+    }
+
+    /* === Governance Overrides === */
+    /**
+     * @dev Hook called after a vote is cast
+     */
+    function _castVote(uint256 proposalId, address account, uint8 support, string memory reason, bytes memory params)
+        internal
+        virtual
+        override
+        returns (uint256)
+    {
+        uint256 weight = super._castVote(proposalId, account, support, reason, params);
+
+        // Update proposal participation metrics
+        IMemerCharityDAO.ProposalParticipation storage participation = s_proposalParticipation[proposalId];
+        participation.totalVotes += weight;
+        participation.votersCount += 1;
+
+        if (support == 0) {
+            participation.againstVotes += weight;
+        } else if (support == 1) {
+            participation.forVotes += weight;
+        } else if (support == 2) {
+            participation.abstainVotes += weight;
+        }
+
+        return weight;
+    }
+
+    /**
+     * @dev Hook that is called when a proposal is executed.
+     */
+    function _executeOperations(
+        uint256 proposalId,
+        address[] memory targets,
+        uint256[] memory values,
+        bytes[] memory calldatas,
+        bytes32 descriptionHash
+    ) internal virtual override {
+        super._executeOperations(proposalId, targets, values, calldatas, descriptionHash);
+
+        // Update proposal status
+        IMemerCharityDAO.CharityProposal storage proposal = s_proposals[proposalId];
+        if (proposal.charityAddress != address(0)) {
+            proposal.executed = true;
+            proposal.status = IMemerCharityDAO.ProposalStatus.Executed;
+
+            emit ProposalExecutedOnCore(proposalId, true);
+        }
+    }
+
+    /**
+     * @dev Function to override supportsInterface to avoid conflicts
+     */
+    function supportsInterface(bytes4 interfaceId)
+        public
+        view
+        virtual
+        override(GovernorUpgradeable, AccessControlUpgradeable)
+        returns (bool)
+    {
+        return super.supportsInterface(interfaceId);
+    }
+
+    function votingDelay() public view override(GovernorUpgradeable, GovernorSettingsUpgradeable) returns (uint256) {
+        return super.votingDelay();
+    }
+
+    function votingPeriod() public view override(GovernorUpgradeable, GovernorSettingsUpgradeable) returns (uint256) {
+        return super.votingPeriod();
+    }
+
+    function quorum(uint256 blockNumber)
+        public
+        view
+        override(GovernorUpgradeable, GovernorVotesQuorumFractionUpgradeable)
+        returns (uint256)
+    {
+        return super.quorum(blockNumber);
+    }
+
+    function state(uint256 proposalId) public view override(GovernorUpgradeable) returns (ProposalState) {
+        return super.state(proposalId);
+    }
+
+    function proposalThreshold()
+        public
+        view
+        override(GovernorUpgradeable, GovernorSettingsUpgradeable)
+        returns (uint256)
+    {
+        return super.proposalThreshold();
+    }
+
+    /* === Admin Functions === */
+    /**
+     * @notice Updates the core contract address
+     * @param newCoreContract Address of the new core contract
+     */
+    function updateCoreContract(address newCoreContract) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (newCoreContract == address(0)) {
+            revert MemerCharityDAOGovernance__InvalidCoreContract();
+        }
+
+        address oldCore = address(coreContract);
+        coreContract = IMemerCharityDAOCore(newCoreContract);
+
+        emit CoreContractUpdated(oldCore, newCoreContract);
+    }
+
+    /**
+     * @dev Function that should revert when `msg.sender` is not authorized to upgrade the contract.
+     */
+    function _authorizeUpgrade(address) internal override onlyRole(DEFAULT_ADMIN_ROLE) {}
+
+    /* === Getter Functions === */
+    /**
+     * @notice Gets a specific charity proposal
+     * @param proposalId ID of the proposal
+     * @return CharityProposal struct
+     */
+    function getProposal(uint256 proposalId) external view returns (IMemerCharityDAO.CharityProposal memory) {
+        return s_proposals[proposalId];
+    }
+
+    /**
+     * @notice Gets participation metrics for a proposal
+     * @param proposalId ID of the proposal
+     * @return ProposalParticipation struct
+     */
+    function getProposalParticipation(uint256 proposalId)
+        external
+        view
+        returns (IMemerCharityDAO.ProposalParticipation memory)
+    {
+        return s_proposalParticipation[proposalId];
+    }
+
+    /**
+     * @notice Gets the core contract address
+     * @return Address of the core contract
+     */
+    function getCoreContract() external view returns (address) {
+        return address(coreContract);
+    }
+
+    /* === Events === */
+    event CharityProposalCreated(
+        uint256 indexed proposalId,
+        address indexed charityAddress,
+        uint256 donationAmount,
+        string charityName,
+        bytes32 ipfsHash
+    );
+}

@@ -1,0 +1,105 @@
+[profile.default]
+src = "src"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.22"
+evm_version = "paris"    # Use paris instead of cancun
+via-ir = true
+optimizer = true
+optimizer_runs = 1000000
+no_lint = true           # Disable linting output during builds
+
+fs_permissions = [
+    { access = "read", path = "./deployments" },
+    { access = "write", path = "./deployments" },
+    { access = "read", path = "./deployments/" },
+    { access = "write", path = "./deployments/" },
+    { access = "read", path = "deployments" },
+    { access = "write", path = "deployments" },
+    { access = "read", path = "deployments/" },
+    { access = "write", path = "deployments/" },
+    { access = "read", path = "./src" },
+    { access = "write", path = "./src" },
+    { access = "read", path = "src" },
+    { access = "write", path = "src" },
+    { access = "read", path = "./" },
+    { access = "write", path = "./" },
+]
+
+remappings = [
+    # 'openzeppelin-contracts/=lib/openzeppelin-contracts/',
+    # 'openzeppelin-contracts-upgradeable/=lib/openzeppelin-contracts-upgradeable/',
+    # '@openzeppelin/contracts=lib/openzeppelin-contracts/contracts/',
+    # '@openzeppelin-upgradeable/contracts=lib/openzeppelin-contracts-upgradeable/contracts/',
+    '@openzeppelin=lib/openzeppelin-contracts/',
+    '@ozupgradeable=lib/openzeppelin-contracts-upgradeable/',
+    '@safe-contracts=lib/safe-contracts/',
+    '@chainlink=lib/chainlink-brownie-contracts/',
+    '@uniswap=lib/uniswap-v3-core/',
+    '@brightid=lib/brightid-smartcontract/',
+    '@aerodrome=lib/contracts/',
+    '@prb=lib/prb-math/',
+]
+
+# solc_version = "0.8.21"
+
+ignored_paths = [
+    "lib/contracts/lib/openzeppelin-contracts",
+    "src/older-versions",
+]
+
+[profile.ci]
+src = "src"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.22"
+evm_version = "paris"
+via-ir = false          # Disable via-ir for CI to avoid memory issues
+optimizer = true
+optimizer_runs = 200    # Reduce optimizer runs for faster compilation
+gas_limit = 30000000    # Reduce gas limit
+gas_price = 20000000000
+
+[profile.coverage]
+src = "src"
+out = "out"
+libs = ["lib"]
+via-ir = true
+optimizer = true
+optimizer_runs = 200
+
+[rpc_endpoints]
+base_mainnet = "${ALCHEMY_BASE_MAINNET_URL}"
+base_sepolia = "${ALCHEMY_BASE_SEPOLIA_URL}"
+
+[etherscan]
+base = { key = "${BASESCAN_API_KEY}" }
+
+# For local testing
+[profile.local]
+# eth_rpc_url = "http://localhost:8545"
+eth_rpc_url = "http://127.0.0.1:8545"
+
+# skip_network_checks = false
+# skip_network_checks = true
+
+[dependencies]
+openzeppelin-contracts = { version = "=5.0.0" }
+openzeppelin-contracts-upgradeable = { version = "=5.0.0" }
+
+# See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options
+
+# Suppress ALL linting output during builds
+silence = ["all"]
+
+[lint]
+ignore = [
+    "mixed-case-variable",
+    "screaming-snake-case-immutable",
+    "mixed-case-function",
+    "erc20-unchecked-transfer",
+    "unsafe-typecast",
+    "unwrapped-modifier-logic",
+    "unused-import",
+    "unsafe-cheatcode",
+]

@@ -1,0 +1,47 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Forge Build",
+            "type": "shell",
+            "command": "forge build",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "new"
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "Forge Test",
+            "type": "shell",
+            "command": "forge test -vv",
+            "group": {
+                "kind": "test",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "Forge Gas Report",
+            "type": "shell",
+            "command": "forge test --gas-report",
+            "problemMatcher": []
+        },
+        {
+            "label": "Forge Clean",
+            "type": "shell",
+            "command": "forge clean",
+            "problemMatcher": []
+        },
+        {
+            "label": "Start Anvil",
+            "type": "shell",
+            "command": "anvil",
+            "isBackground": true,
+            "problemMatcher": []
+        }
+    ]
+}

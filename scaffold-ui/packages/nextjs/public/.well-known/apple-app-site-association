@@ -1,0 +1,65 @@
+{
+    "applinks": {
+        "apps": [],
+        "details": [
+            {
+                "appID": "6GZ8ZX4B26.io.metamask",
+                "paths": [
+                    "/connect*",
+                    "/wc*",
+                    "/*"
+                ]
+            },
+            {
+                "appID": "co.rainbow.me",
+                "paths": [
+                    "/connect*",
+                    "/wc*",
+                    "/*"
+                ]
+            },
+            {
+                "appID": "com.coinbase.wallet",
+                "paths": [
+                    "/connect*",
+                    "/wc*",
+                    "/*"
+                ]
+            },
+            {
+                "appID": "com.ledger.live",
+                "paths": [
+                    "/connect*",
+                    "/wc*",
+                    "/*"
+                ]
+            },
+            {
+                "appID": "79S8N4VCSH.com.trustwallet.Trust",
+                "paths": [
+                    "/connect*",
+                    "/wc*",
+                    "/*"
+                ]
+            },
+            {
+                "appID": "EXVNRB5Y8R.com.okex.wallet",
+                "paths": [
+                    "/connect*",
+                    "/wc*",
+                    "/*"
+                ]
+            }
+        ]
+    },
+    "webcredentials": {
+        "apps": [
+            "6GZ8ZX4B26.io.metamask",
+            "co.rainbow.me",
+            "com.coinbase.wallet",
+            "com.ledger.live",
+            "79S8N4VCSH.com.trustwallet.Trust",
+            "EXVNRB5Y8R.com.okex.wallet"
+        ]
+    }
+}

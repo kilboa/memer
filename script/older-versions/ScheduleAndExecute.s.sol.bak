@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.22;
+
+import {Script} from "forge-std/Script.sol";
+import {IMultiSigTimelockController} from "../../src/interfaces/IMultiSigTimelockController.sol";
+import {MemerCore} from "../../src/MemerCore.sol";
+
+contract ScheduleAndExecuteScript is Script {
+    IMultiSigTimelockController public timelockController;
+    MemerCore public memer;
+
+    constructor(address _timelockController, address payable _memer) {
+        timelockController = IMultiSigTimelockController(_timelockController);
+        memer = MemerCore(_memer);
+    }
+
+    function scheduleCharityVaultUpdate(address newCharityVault, uint256 delay) external {
+        bytes memory encodedCallData = abi.encodeWithSignature("updateCharityVault(address)", newCharityVault);
+        bytes32 salt = keccak256(abi.encodePacked(newCharityVault, block.timestamp));
+        bytes32 predecessor = bytes32(0);
+
+        timelockController.schedule(address(memer), 0, encodedCallData, predecessor, salt, delay);
+
+        emit CharityVaultUpdateScheduled(newCharityVault, salt, delay);
+    }
+
+    function executeCharityVaultUpdate(address newCharityVault, bytes32 salt) external {
+        bytes memory encodedCallData = abi.encodeWithSignature("updateCharityVault(address)", newCharityVault);
+        bytes32 predecessor = bytes32(0);
+
+        timelockController.execute(address(memer), 0, encodedCallData, predecessor, salt);
+
+        emit CharityVaultUpdateExecuted(newCharityVault, salt);
+    }
+
+    function scheduleOwnershipTransfer(address newOwner, uint256 delay) external {
+        bytes memory encodedCallData = abi.encodeWithSignature("transferOwnership(address)", newOwner);
+        bytes32 salt = keccak256(abi.encodePacked(newOwner, block.timestamp));
+        bytes32 predecessor = bytes32(0);
+
+        timelockController.schedule(address(memer), 0, encodedCallData, predecessor, salt, delay);
+
+        emit OwnershipTransferScheduled(newOwner, salt, delay);
+    }
+
+    function executeOwnershipTransfer(address newOwner, bytes32 salt) external {
+        bytes memory encodedCallData = abi.encodeWithSignature("transferOwnership(address)", newOwner);
+        bytes32 predecessor = bytes32(0);
+
+        timelockController.execute(address(memer), 0, encodedCallData, predecessor, salt);
+
+        emit OwnershipTransferExecuted(newOwner, salt);
+    }
+
+    event CharityVaultUpdateScheduled(address indexed newCharityVault, bytes32 indexed salt, uint256 delay);
+    event CharityVaultUpdateExecuted(address indexed newCharityVault, bytes32 indexed salt);
+    event OwnershipTransferScheduled(address indexed newOwner, bytes32 indexed salt, uint256 delay);
+    event OwnershipTransferExecuted(address indexed newOwner, bytes32 indexed salt);
+}

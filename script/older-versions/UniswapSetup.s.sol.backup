@@ -1,0 +1,479 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.22;
+
+import {Script, console} from "forge-std/Script.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {UniswapLiquiditySetup} from "../src/UniswapLiquiditySetup.sol";
+import {PriceCalculationLib} from "../src/libraries/PriceCalculationLib.sol";
+import {UniswapConfigHelper} from "./UniswapConfigHelper.s.sol";
+
+interface IUniswapV3Factory {
+    function createPool(address tokenA, address tokenB, uint24 fee) external returns (address pool);
+}
+
+interface IUniswapV3Pool {
+    function initialize(uint160 sqrtPriceX96) external;
+}
+
+interface IWETH {
+    function deposit() external payable;
+    function transfer(address to, uint256 value) external returns (bool);
+    function balanceOf(address owner) external view returns (uint256);
+}
+
+interface INonfungiblePositionManager {
+    struct MintParams {
+        address token0;
+        address token1;
+        uint24 fee;
+        int24 tickLower;
+        int24 tickUpper;
+        uint256 amount0Desired;
+        uint256 amount1Desired;
+        uint256 amount0Min;
+        uint256 amount1Min;
+        address recipient;
+        uint256 deadline;
+    }
+
+    function mint(MintParams calldata params)
+        external
+        payable
+        returns (uint256 tokenId, uint128 liquidity, uint256 amount0, uint256 amount1);
+}
+
+/**
+ * @title UniswapSetup
+ * @notice Script for setting up Uniswap V3 pools with consistent price calculations
+ * @dev Now uses PriceCalculationLib for all price-related calculations
+ */
+contract UniswapSetup is Script {
+    using PriceCalculationLib for uint256;
+
+    /* Error Codes */
+    error UniswapSetup__InvalidAddress();
+    error UniswapSetup__PoolCreationFailed();
+    error UniswapSetup__PoolInitializationFailed();
+    error UniswapSetup__ApprovalFailed();
+    error UniswapSetup__AddLiquidityFailed();
+    error UniswapSetup__InsufficientAmount();
+
+    /* Constant Pool Fee Tiers */
+    uint24 private constant FEE_TIER_LOW = 3000; // 0.3%
+    uint24 private constant FEE_TIER_HIGH = 10000; // 1%
+
+    /* V3 Tick Constants for Full Range Liquidity */
+    int24 private constant MIN_TICK = -887272; // Full range lower
+    int24 private constant MAX_TICK = 887272; // Full range upper
+
+    /* Slippage Protection */
+    uint256 private constant DEFAULT_SLIPPAGE_BPS = 50; // 0.5%
+
+    /* Events */
+    event PoolCreated(address indexed pool, uint24 fee);
+    event PoolInitialized(address indexed pool, uint160 sqrtPriceX96);
+    event LiquidityAdded(address indexed pool, uint256 tokenId, uint256 amount0, uint256 amount1, uint128 liquidity);
+    event PriceCalculated(uint256 memerAmount, uint256 wethAmount, uint160 sqrtPriceX96);
+
+    /**
+     * @notice Creates Uniswap V3 pools with calculated initial prices
+     * @param tokenA First token in the pair (likely MEMER)
+     * @param tokenB Second token in the pair (likely WETH)
+     * @param factory Uniswap V3 factory address
+     * @param memerAmount MEMER token amount for price calculation
+     * @param wethAmount WETH amount for price calculation
+     * @return lowFeePool Address of the 0.3% fee pool
+     * @return highFeePool Address of the 1% fee pool
+     * @return sqrtPriceX96 Calculated initial price
+     */
+    function createAndInitializePools(
+        address tokenA,
+        address tokenB,
+        address factory,
+        uint256 memerAmount,
+        uint256 wethAmount
+    ) external returns (address lowFeePool, address highFeePool, uint160 sqrtPriceX96) {
+        // Input validation
+        if (tokenA == address(0) || tokenB == address(0) || factory == address(0)) {
+            revert UniswapSetup__InvalidAddress();
+        }
+        if (memerAmount == 0 || wethAmount == 0) {
+            revert UniswapSetup__InsufficientAmount();
+        }
+
+        // Calculate sqrtPriceX96 using shared library
+        sqrtPriceX96 = PriceCalculationLib.calculateSqrtPriceX96(memerAmount, wethAmount);
+        emit PriceCalculated(memerAmount, wethAmount, sqrtPriceX96);
+
+        // Create pools
+        (lowFeePool, highFeePool) = _createPools(tokenA, tokenB, factory);
+
+        // Initialize pools with calculated price
+        _initializePools(lowFeePool, highFeePool, sqrtPriceX96);
+
+        console.log("Uniswap V3 pools created and initialized:");
+        console.log("  Low fee pool (0.3%):", lowFeePool);
+        console.log("  High fee pool (1%):", highFeePool);
+        console.log("  Initial sqrtPriceX96:", sqrtPriceX96);
+    }
+
+    /**
+     * @notice Adds initial liquidity to a Uniswap V3 pool with price consistency
+     * @param token0 First token in the pair (ordered by address)
+     * @param token1 Second token in the pair (ordered by address)
+     * @param fee Pool fee tier
+     * @param positionManager Position manager address
+     * @param amount0 Amount of token0 to add
+     * @param amount1 Amount of token1 to add
+     * @param recipient Address to receive LP NFT
+     * @param slippageBps Custom slippage in basis points (0 = use default)
+     * @return tokenId LP position NFT ID
+     * @return liquidity Amount of liquidity added
+     * @return amount0Used Actual token0 amount used
+     * @return amount1Used Actual token1 amount used
+     */
+    function addInitialLiquidity(
+        address token0,
+        address token1,
+        uint24 fee,
+        address positionManager,
+        uint256 amount0,
+        uint256 amount1,
+        address recipient,
+        uint256 slippageBps
+    ) external returns (uint256 tokenId, uint128 liquidity, uint256 amount0Used, uint256 amount1Used) {
+        // Input validation
+        if (token0 == address(0) || token1 == address(0) || positionManager == address(0) || recipient == address(0)) {
+            revert UniswapSetup__InvalidAddress();
+        }
+        if (amount0 == 0 || amount1 == 0) {
+            revert UniswapSetup__InsufficientAmount();
+        }
+
+        // Approve tokens for position manager
+        _approveTokens(token0, token1, positionManager, amount0, amount1);
+
+        // Add liquidity with calculated parameters
+        return _mintLiquidityPosition(token0, token1, fee, positionManager, amount0, amount1, recipient, slippageBps);
+    }
+
+    /**
+     * @notice Complete atomic Uniswap setup with transfers, pool creation, and ownership transfer
+     * @param memerToken MEMER token address
+     * @param wethToken WETH token address
+     * @param uniswapSetupContract UniswapLiquiditySetup contract address
+     * @param timelockController Timelock controller address
+     * @param factory Uniswap V3 factory address
+     * @return lowFeePool Address of the low fee pool
+     * @return highFeePool Address of the high fee pool
+     * @return sqrtPriceX96 Initial price
+     */
+    function setupUniswapComplete(
+        address memerToken,
+        address wethToken,
+        address uniswapSetupContract,
+        address timelockController,
+        address factory
+    ) external returns (address lowFeePool, address highFeePool, uint160 sqrtPriceX96) {
+        // Input validation
+        if (
+            memerToken == address(0) || wethToken == address(0) || uniswapSetupContract == address(0)
+                || timelockController == address(0) || factory == address(0)
+        ) {
+            revert UniswapSetup__InvalidAddress();
+        }
+
+        // Get required amounts from config
+        (uint256 memerRequired, uint256 wethRequired) = UniswapConfigHelper.getRequiredAmounts();
+
+        // Check current balances (use tx.origin to get the actual deployer, not the script contract)
+        uint256 deployerMemerBalance = IERC20(memerToken).balanceOf(tx.origin);
+        uint256 deployerEthBalance = tx.origin.balance;
+
+        // Log pre-flight validation
+        UniswapConfigHelper.logPreFlightValidation(
+            memerRequired, wethRequired, deployerMemerBalance, deployerEthBalance
+        );
+
+        // Handle MEMER transfers
+        _handleMemerTransfers(memerToken, uniswapSetupContract, memerRequired);
+
+        // Validate ETH balance (ETH transfer handled by shell script)
+        _validateEthBalance(uniswapSetupContract, wethRequired);
+
+        // Create and initialize pools
+        (lowFeePool, highFeePool, sqrtPriceX96) =
+            this.createAndInitializePools(memerToken, wethToken, factory, memerRequired, wethRequired);
+
+        // Transfer ownership to timelock
+        _transferOwnershipToTimelock(uniswapSetupContract, timelockController);
+
+        // Log final results
+        UniswapConfigHelper.logFinalResults(lowFeePool, highFeePool, sqrtPriceX96, memerRequired, wethRequired);
+    }
+
+    /**
+     * @notice Get price information for monitoring and debugging
+     * @param memerAmount MEMER token amount
+     * @param wethAmount WETH amount
+     * @return priceInfo Complete price calculation data
+     */
+    function getPriceInfo(uint256 memerAmount, uint256 wethAmount)
+        external
+        pure
+        returns (PriceCalculationLib.PriceInfo memory priceInfo)
+    {
+        return PriceCalculationLib.getPriceInfo(memerAmount, wethAmount);
+    }
+
+    /* Internal Helper Functions */
+
+    /**
+     * @notice Creates the low and high fee tier pools
+     */
+    function _createPools(address tokenA, address tokenB, address factory)
+        internal
+        returns (address lowFeePool, address highFeePool)
+    {
+        // Create pools with different fee tiers
+        try IUniswapV3Factory(factory).createPool(tokenA, tokenB, FEE_TIER_LOW) returns (address _lowFeePool) {
+            lowFeePool = _lowFeePool;
+            emit PoolCreated(lowFeePool, FEE_TIER_LOW);
+        } catch {
+            revert UniswapSetup__PoolCreationFailed();
+        }
+
+        try IUniswapV3Factory(factory).createPool(tokenA, tokenB, FEE_TIER_HIGH) returns (address _highFeePool) {
+            highFeePool = _highFeePool;
+            emit PoolCreated(highFeePool, FEE_TIER_HIGH);
+        } catch {
+            revert UniswapSetup__PoolCreationFailed();
+        }
+
+        if (lowFeePool == address(0) || highFeePool == address(0)) {
+            revert UniswapSetup__PoolCreationFailed();
+        }
+    }
+
+    /**
+     * @notice Initializes both pools with the same price
+     */
+    function _initializePools(address lowFeePool, address highFeePool, uint160 sqrtPriceX96) internal {
+        // Initialize low fee pool
+        try IUniswapV3Pool(lowFeePool).initialize(sqrtPriceX96) {
+            emit PoolInitialized(lowFeePool, sqrtPriceX96);
+        } catch {
+            revert UniswapSetup__PoolInitializationFailed();
+        }
+
+        // Initialize high fee pool
+        try IUniswapV3Pool(highFeePool).initialize(sqrtPriceX96) {
+            emit PoolInitialized(highFeePool, sqrtPriceX96);
+        } catch {
+            revert UniswapSetup__PoolInitializationFailed();
+        }
+    }
+
+    /**
+     * @notice Approves tokens for the position manager
+     */
+    function _approveTokens(address token0, address token1, address positionManager, uint256 amount0, uint256 amount1)
+        internal
+    {
+        // Approve token0
+        try IERC20(token0).approve(positionManager, amount0) returns (bool success) {
+            if (!success) revert UniswapSetup__ApprovalFailed();
+        } catch {
+            (bool callSuccess,) =
+                token0.call(abi.encodeWithSignature("approve(address,uint256)", positionManager, amount0));
+            if (!callSuccess) revert UniswapSetup__ApprovalFailed();
+        }
+
+        // Approve token1
+        try IERC20(token1).approve(positionManager, amount1) returns (bool success) {
+            if (!success) revert UniswapSetup__ApprovalFailed();
+        } catch {
+            (bool callSuccess,) =
+                token1.call(abi.encodeWithSignature("approve(address,uint256)", positionManager, amount1));
+            if (!callSuccess) revert UniswapSetup__ApprovalFailed();
+        }
+    }
+
+    /**
+     * @notice Internal function to mint liquidity position with reduced stack depth
+     */
+    function _mintLiquidityPosition(
+        address token0,
+        address token1,
+        uint24 fee,
+        address positionManager,
+        uint256 amount0,
+        uint256 amount1,
+        address recipient,
+        uint256 slippageBps
+    ) internal returns (uint256 tokenId, uint128 liquidity, uint256 amount0Used, uint256 amount1Used) {
+        return _executeMint(
+            _prepareMintParams(token0, token1, fee, amount0, amount1, recipient, slippageBps), positionManager
+        );
+    }
+
+    /**
+     * @notice Prepare mint parameters to reduce stack depth
+     */
+    function _prepareMintParams(
+        address token0,
+        address token1,
+        uint24 fee,
+        uint256 amount0,
+        uint256 amount1,
+        address recipient,
+        uint256 slippageBps
+    ) internal view returns (INonfungiblePositionManager.MintParams memory) {
+        uint256 slippage = slippageBps == 0 ? DEFAULT_SLIPPAGE_BPS : slippageBps;
+
+        return INonfungiblePositionManager.MintParams({
+            token0: token0,
+            token1: token1,
+            fee: fee,
+            tickLower: MIN_TICK,
+            tickUpper: MAX_TICK,
+            amount0Desired: amount0,
+            amount1Desired: amount1,
+            amount0Min: PriceCalculationLib.calculateMinAmountWithSlippage(amount0, slippage),
+            amount1Min: PriceCalculationLib.calculateMinAmountWithSlippage(amount1, slippage),
+            recipient: recipient,
+            deadline: block.timestamp + 300
+        });
+    }
+
+    /**
+     * @notice Execute the mint operation
+     */
+    function _executeMint(INonfungiblePositionManager.MintParams memory params, address positionManager)
+        internal
+        returns (uint256 tokenId, uint128 liquidity, uint256 amount0Used, uint256 amount1Used)
+    {
+        try INonfungiblePositionManager(positionManager).mint(params) returns (
+            uint256 _tokenId, uint128 _liquidity, uint256 _amount0, uint256 _amount1
+        ) {
+            (tokenId, liquidity, amount0Used, amount1Used) = (_tokenId, _liquidity, _amount0, _amount1);
+            emit LiquidityAdded(positionManager, tokenId, amount0Used, amount1Used, liquidity);
+
+            console.log("Liquidity added successfully:");
+            console.log("  Token ID:", tokenId);
+            console.log("  Liquidity:", liquidity);
+            console.log("  Token0 used:", amount0Used);
+            console.log("  Token1 used:", amount1Used);
+        } catch {
+            revert UniswapSetup__AddLiquidityFailed();
+        }
+    }
+
+    /**
+     * @notice Handle MEMER token transfers to the setup contract
+     * @param memerToken MEMER token address
+     * @param uniswapSetupContract UniswapLiquiditySetup contract address
+     * @param memerRequired Required MEMER amount
+     */
+    function _handleMemerTransfers(address memerToken, address uniswapSetupContract, uint256 memerRequired) internal {
+        // Check current balance in setup contract
+        uint256 currentBalance = IERC20(memerToken).balanceOf(uniswapSetupContract);
+
+        // Calculate needed transfer
+        uint256 neededTransfer = UniswapConfigHelper.calculateNeededTransfer(memerRequired, currentBalance);
+
+        if (neededTransfer > 0) {
+            UniswapConfigHelper.logTransfer("MEMER", neededTransfer, tx.origin, uniswapSetupContract);
+
+            // Use transferFrom with tx.origin as the source (the actual deployer wallet)
+            bool success = IERC20(memerToken).transferFrom(tx.origin, uniswapSetupContract, neededTransfer);
+            if (!success) {
+                revert UniswapSetup__InsufficientAmount();
+            }
+        } else {
+            UniswapConfigHelper.logTransfer("MEMER", 0, tx.origin, uniswapSetupContract);
+        }
+    }
+
+    /**
+     * @notice Validate that the setup contract has sufficient ETH
+     * @param uniswapSetupContract UniswapLiquiditySetup contract address
+     * @param ethRequired Required ETH amount
+     */
+    function _validateEthBalance(address uniswapSetupContract, uint256 ethRequired) internal view {
+        // Check current ETH balance of the setup contract
+        uint256 contractEthBalance = uniswapSetupContract.balance;
+
+        console.log("VALIDATION: Checking ETH balance in contract");
+        console.log("   Contract:", uniswapSetupContract);
+        console.log("   Required ETH:", ethRequired);
+        console.log("   Contract ETH balance:", contractEthBalance);
+
+        // Validate that the contract has sufficient ETH
+        if (contractEthBalance < ethRequired) {
+            console.log("ERROR: Insufficient ETH in contract");
+            console.log("   Shortfall:", ethRequired - contractEthBalance, "wei");
+            revert UniswapSetup__InsufficientAmount();
+        }
+
+        console.log("SUCCESS: Contract has sufficient ETH balance");
+        console.log("   Excess ETH:", contractEthBalance - ethRequired, "wei");
+    }
+
+    /**
+     * @notice Internal function to transfer ownership to timelock controller
+     * @param uniswapSetupContract UniswapLiquiditySetup contract address
+     */
+    function _transferOwnershipToTimelock(address uniswapSetupContract, address /* timelockController */ )
+        internal
+        view
+    {
+        console.log("OWNERSHIP - Transferring UniswapLiquiditySetup ownership to timelock controller");
+        console.log("OWNERSHIP - Note: This requires the deployer (tx.origin) to be the current owner");
+
+        UniswapLiquiditySetup uniswapSetup = UniswapLiquiditySetup(payable(uniswapSetupContract));
+
+        // Check current owner
+        address currentOwner = uniswapSetup.owner();
+        console.log("OWNERSHIP - Current owner:", currentOwner);
+        console.log("OWNERSHIP - Script caller (tx.origin):", tx.origin);
+        console.log("OWNERSHIP - Script contract (msg.sender):", address(this));
+
+        // The deployer (tx.origin) needs to call this directly, not through the script
+        // For now, we'll skip the ownership transfer and let the shell script handle it
+        console.log("OWNERSHIP - Skipping ownership transfer (will be handled by shell script)");
+        console.log("OWNERSHIP - Deployer should call transferOwnership directly");
+    }
+
+    /**
+     * @notice Transfers ownership of UniswapLiquiditySetup contract to timelock controller
+     * @param uniswapSetupAddress Address of the UniswapLiquiditySetup contract
+     * @param timelockControllerAddress Address of the timelock controller
+     */
+    function transferOwnershipToTimelock(address uniswapSetupAddress, address timelockControllerAddress) external {
+        require(uniswapSetupAddress != address(0), "Invalid UniswapLiquiditySetup address");
+        require(timelockControllerAddress != address(0), "Invalid timelock controller address");
+
+        console.log("\n=== Transferring UniswapLiquiditySetup Ownership to Timelock ===");
+        console.log("UniswapLiquiditySetup address:", uniswapSetupAddress);
+        console.log("Timelock controller address:", timelockControllerAddress);
+        console.log("Current caller:", msg.sender);
+
+        UniswapLiquiditySetup uniswapSetup = UniswapLiquiditySetup(payable(uniswapSetupAddress));
+
+        // Verify current caller is the owner
+        require(uniswapSetup.owner() == msg.sender, "Caller is not the owner");
+
+        // Transfer ownership to timelock controller
+        uniswapSetup.transferOwnership(timelockControllerAddress);
+        console.log("Transferred ownership to timelock controller");
+
+        // Verify the transfer
+        address newOwner = uniswapSetup.owner();
+        console.log("New owner:", newOwner);
+
+        require(newOwner == timelockControllerAddress, "Failed to transfer ownership to timelock");
+
+        console.log("UniswapLiquiditySetup ownership successfully transferred to timelock controller");
+    }
+}

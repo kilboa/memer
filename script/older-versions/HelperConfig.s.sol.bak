@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: MIT
+
+// 1. Deploy Mocks when we are on a local Anvil chain
+// 2. Keep track of contract address across different chains
+// Base Sepolia ETH/USD
+// Base Mainnet ETH/USD
+
+pragma solidity ^0.8.22;
+
+import {Script} from "forge-std/Script.sol";
+import {MockV3Aggregator} from "../../test/mocks/MockV3Aggregator.sol";
+
+contract HelperConfig is Script {
+    // if we are on a local Anvil chain, use the mock address
+    // where we are obtaining a price feed address
+    // Otherwise, grab the existing address from the live network
+    NetworkConfig public activeNetworkConfig;
+
+    uint8 public constant DECIMALS = 8;
+    int256 public constant INITIAL_ANSWER = 2000e8;
+
+    // a struct is a custom type that you can define
+    struct NetworkConfig {
+        address priceFeed; // ETH/USD price feed address
+    }
+
+    constructor() {
+        if (block.chainid == 84532) {
+            activeNetworkConfig = getBaseSepoliaEthConfig();
+        } else if (block.chainid == 8453) {
+            activeNetworkConfig = getBaseMainnetEthConfig();
+        } else {
+            activeNetworkConfig = getOrCreateAnvilEthConfig();
+        }
+    }
+
+    function getBaseSepoliaEthConfig()
+        public
+        pure
+        returns (
+            // using return make sures the output of the function is what you want it to be
+            NetworkConfig memory
+        )
+    {
+        // price feed address
+        // with a struct you can use the curly to define the type and then the values
+        // to be very explicit you can use the key value pair
+        // and since a struct is a special type you have to use the memory keyword
+        NetworkConfig memory BaseSepoliaConfig = NetworkConfig({priceFeed: 0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1});
+        return BaseSepoliaConfig;
+    }
+
+    function getBaseMainnetEthConfig() public pure returns (NetworkConfig memory) {
+        // price feed address
+        NetworkConfig memory BaseMainnetConfig = NetworkConfig({priceFeed: 0x71041dddad3595F9CEd3DcCFBe3D1F4b0a16Bb70});
+        return BaseMainnetConfig;
+    }
+
+    function getOrCreateAnvilEthConfig() public returns (NetworkConfig memory) {
+        if (activeNetworkConfig.priceFeed != address(0)) {
+            return activeNetworkConfig;
+        }
+
+        // Deploy the mocks
+        // a dummy contract we own and control
+        // Return the mock address
+        // anytime you are using custom Foundry shortcuts like vm
+        // we need to import the script library
+        vm.startBroadcast();
+        MockV3Aggregator mockEthUsdPriceFeed = new MockV3Aggregator(DECIMALS, INITIAL_ANSWER);
+        vm.stopBroadcast();
+
+        NetworkConfig memory AnvilConfig = NetworkConfig({priceFeed: address(mockEthUsdPriceFeed)});
+        return AnvilConfig;
+    }
+}
